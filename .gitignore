@@ -1,0 +1,13 @@
+node_modules/
+data/
+logs/
+.thumb_cache/
+.env
+*.log
+tools/parity/report.md
+
+.tmp/
+
+public/bundle/
+public/assets/
+public/index.html
