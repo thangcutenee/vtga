@@ -11,6 +11,7 @@ import { useCatalogStore } from '../stores/catalog.js';
 import { useStudioStore } from '../stores/studio.js';
 import { useUiStore } from '../stores/ui.js';
 import { formatVnd } from '../utils/formatters.js';
+import { LIGHTROOM_PRESETS, getLightroomPresetMeta } from '@/utils/lightroomPresets';
 import { getWaveAccForSkin, isEvoSkin } from '../utils/skinRules.js';
 
 const TOP_BADGE_PILLS = [
@@ -68,6 +69,15 @@ const toggleEditorLightroom = () => {
   studio.saveSettings();
 };
 
+const selectEditorLightroomPreset = (presetId) => {
+  const meta = getLightroomPresetMeta(presetId);
+  studio.cfg.lightroomPreset = meta.id;
+  studio.cfg.exposureEv = meta.defaultExposureEv;
+  studio.cfg.saturationPct = meta.defaultSaturationPct;
+  nextPreviewDebounceMs = 80;
+  studio.saveSettings();
+};
+
 const onEditorLightroomInput = () => {
   nextPreviewDebounceMs = 180;
 };
@@ -77,9 +87,12 @@ const onEditorLightroomCommit = () => {
 };
 
 const resetEditorLightroom = () => {
+  const srvPreset = studio.serverPosterDefaults?.lightroom_preset || 'classic';
+  const meta = getLightroomPresetMeta(srvPreset);
   studio.cfg.lightroom = studio.serverPosterDefaults?.lightroom_enabled ?? true;
-  studio.cfg.exposureEv = Number(studio.serverPosterDefaults?.exposure_ev ?? 0.4);
-  studio.cfg.saturationPct = Number(studio.serverPosterDefaults?.saturation_pct ?? 30);
+  studio.cfg.lightroomPreset = meta.id;
+  studio.cfg.exposureEv = Number(studio.serverPosterDefaults?.exposure_ev ?? meta.defaultExposureEv);
+  studio.cfg.saturationPct = Number(studio.serverPosterDefaults?.saturation_pct ?? meta.defaultSaturationPct);
   studio.saveSettings();
 };
 
@@ -167,6 +180,7 @@ const previewSignature = computed(() =>
       studio.cfg.cardWidth,
       studio.cfg.bigSSSLogo,
       studio.cfg.lightroom,
+      studio.cfg.lightroomPreset,
       studio.cfg.exposureEv,
       studio.cfg.saturationPct,
       studio.cfg.rowGapPx,
@@ -1339,6 +1353,27 @@ onBeforeUnmount(() => {
               <i class="fa-solid fa-xmark"></i>
             </button>
           </div>
+        </div>
+
+        <div
+          class="flex flex-wrap items-center gap-2 transition-opacity"
+          :class="{ 'opacity-45 pointer-events-none': !studio.cfg.lightroom }"
+        >
+          <span class="text-[11px] font-medium text-muted">Preset màu:</span>
+          <button
+            v-for="preset in LIGHTROOM_PRESETS"
+            :key="preset.id"
+            type="button"
+            class="px-2.5 py-1 rounded-lg border text-[11px] transition-colors cursor-pointer"
+            :class="
+              (studio.cfg.lightroomPreset || 'classic') === preset.id
+                ? 'border-primary bg-primary/15 text-foreground font-semibold'
+                : 'border-border bg-background/60 text-muted hover:text-foreground'
+            "
+            @click="selectEditorLightroomPreset(preset.id)"
+          >
+            {{ preset.shortLabel }}
+          </button>
         </div>
 
         <div

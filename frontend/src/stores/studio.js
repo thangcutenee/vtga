@@ -51,8 +51,9 @@ export const useStudioStore = defineStore('studio', () => {
     bigSSSLogo: false,
     cardWidth: 225,
     lightroom: true,
-    exposureEv: 0.4,
-    saturationPct: 30,
+    lightroomPreset: 'aov_glow',
+    exposureEv: 0,
+    saturationPct: 0,
     rowGapPx: 24,
     blockGapPx: 9,
     tltGapPx: 24,
@@ -214,6 +215,12 @@ export const useStudioStore = defineStore('studio', () => {
         if (parsed && typeof parsed === 'object') {
           Object.assign(cfg, parsed);
         }
+        if ((parsed.exposureEv !== undefined || parsed.saturationPct !== undefined) && !parsed.lightroomPreset) {
+          cfg.lightroomPreset = 'classic';
+        }
+        if (cfg.lightroomPreset !== 'aov_glow' && cfg.lightroomPreset !== 'classic') {
+          cfg.lightroomPreset = 'classic';
+        }
       }
       if (!localStorage.getItem('aov_fmt_jpg_migrated')) {
         cfg.format = 'jpg';
@@ -250,8 +257,9 @@ export const useStudioStore = defineStore('studio', () => {
     outer_margin_px: 12,
     top_badge_scale: 60,
     lightroom_enabled: true,
-    exposure_ev: 0.4,
-    saturation_pct: 30,
+    lightroom_preset: 'aov_glow',
+    exposure_ev: 0,
+    saturation_pct: 0,
     editor_color_enabled: false,
     version: 1,
   });
@@ -265,8 +273,10 @@ export const useStudioStore = defineStore('studio', () => {
     serverPosterDefaults.outer_margin_px = Number(def.outer_margin_px ?? 12);
     serverPosterDefaults.top_badge_scale = Number(def.top_badge_scale ?? 60);
     serverPosterDefaults.lightroom_enabled = def.lightroom_enabled ?? true;
-    serverPosterDefaults.exposure_ev = Number(def.exposure_ev ?? 0.4);
-    serverPosterDefaults.saturation_pct = Number(def.saturation_pct ?? 30);
+    const srvPreset = def.lightroom_preset === 'aov_glow' ? 'aov_glow' : 'classic';
+    serverPosterDefaults.lightroom_preset = srvPreset;
+    serverPosterDefaults.exposure_ev = Number(def.exposure_ev ?? (srvPreset === 'aov_glow' ? 0 : 0.4));
+    serverPosterDefaults.saturation_pct = Number(def.saturation_pct ?? (srvPreset === 'aov_glow' ? 0 : 30));
     serverPosterDefaults.editor_color_enabled = def.editor_color_enabled === true;
     serverPosterDefaults.version = nextVer;
 
@@ -284,6 +294,7 @@ export const useStudioStore = defineStore('studio', () => {
       cfg.outerMarginPx = serverPosterDefaults.outer_margin_px;
       cfg.topBadgeScale = serverPosterDefaults.top_badge_scale;
       cfg.lightroom = serverPosterDefaults.lightroom_enabled;
+      cfg.lightroomPreset = serverPosterDefaults.lightroom_preset;
       cfg.exposureEv = serverPosterDefaults.exposure_ev;
       cfg.saturationPct = serverPosterDefaults.saturation_pct;
       saveSettings();
@@ -2765,6 +2776,7 @@ export const useStudioStore = defineStore('studio', () => {
       card_width: Number(cfg.cardWidth) || 225,
       format: cfg.format || 'jpg',
       lightroom_enabled: Boolean(cfg.lightroom),
+      lightroom_preset: cfg.lightroomPreset || 'classic',
       exposure_ev: Number(cfg.exposureEv),
       saturation_pct: Number(cfg.saturationPct),
       row_gap_px: Number(cfg.rowGapPx ?? 24),

@@ -7,6 +7,7 @@ import { useStudioStore } from '../stores/studio.js';
 import { useUiStore } from '../stores/ui.js';
 import { apiFetch } from '../api/client.js';
 import { normalizeVi } from '../utils/formatters.js';
+import { LIGHTROOM_PRESETS, getLightroomPresetMeta, applyLightroomPresetToRgbaData } from '@/utils/lightroomPresets';
 
 const router = useRouter();
 const authStore = useAuthStore();
@@ -68,9 +69,19 @@ const canUseLightroomUi = computed(() => authStore.isAdmin || studioStore.server
 const isLightroomHiddenFromUsers = computed(() => authStore.isAdmin && studioStore.serverPosterDefaults?.editor_color_enabled !== true);
 
 function resetLightroomDefaults() {
+  const meta = getLightroomPresetMeta(studioStore.cfg.lightroomPreset);
   studioStore.cfg.lightroom = true;
-  studioStore.cfg.exposureEv = 0.4;
-  studioStore.cfg.saturationPct = 30;
+  studioStore.cfg.exposureEv = meta.defaultExposureEv;
+  studioStore.cfg.saturationPct = meta.defaultSaturationPct;
+}
+
+const activeLrPresetMeta = computed(() => getLightroomPresetMeta(studioStore.cfg.lightroomPreset));
+
+function selectLightroomPreset(presetId) {
+  const meta = getLightroomPresetMeta(presetId);
+  studioStore.cfg.lightroomPreset = meta.id;
+  studioStore.cfg.exposureEv = meta.defaultExposureEv;
+  studioStore.cfg.saturationPct = meta.defaultSaturationPct;
 }
 
 // ─── Lightroom Live Canvas Preview ───────────────────────────────────────────
@@ -79,69 +90,6 @@ const lrOrigCanvasRef = ref(null);
 const lrGradedCanvasRef = ref(null);
 let lrSampleImg = null;
 const savingServerLr = ref(false);
-
-// Bảng tra cứu sRGB -> Linear (256 phần tử).
-const LR_S2L_LUT = new Float32Array(256);
-for (let i = 0; i < 256; i++) {
-  const s = i / 255;
-  LR_S2L_LUT[i] = s <= 0.04045 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
-}
-
-// Bảng tra cứu Linear -> sRGB (4096 bước + biên).
-const LR_L2S_SIZE = 4096;
-const LR_L2S_LUT = new Uint8Array(4097);
-for (let i = 0; i <= LR_L2S_SIZE; i++) {
-  const lin = i / LR_L2S_SIZE;
-  const out = lin <= 0.0031308 ? lin * 12.92 : 1.055 * Math.pow(lin, 1 / 2.4) - 0.055;
-  LR_L2S_LUT[i] = Math.round(Math.max(0, Math.min(1, out)) * 255);
-}
-
-// Copy chính xác công thức Lightroom 2018 (PV4 — Linear ProPhoto RGB) từ
-// backend src/processor/constants.js.
-function applyLightroom2018ToRgbaData(data, exposureEv, saturationPct) {
-  const ev = Number(exposureEv ?? 0);
-  const sat = Number(saturationPct ?? 0);
-  const doExp = Math.abs(ev) > 0.001;
-  const doSat = Math.abs(sat) > 0.1;
-  if (!doExp && !doSat) return;
-
-  const expA = doExp ? Math.pow(2.0, 1.5 * ev) : 1.0;
-  const expAm1 = expA - 1.0;
-  const satFactor = doSat ? Math.max(0.0, 1.0 + (sat / 100.0) * 1.05) : 1.0;
-
-  for (let i = 0; i < data.length; i += 4) {
-    const r = LR_S2L_LUT[data[i]];
-    const g = LR_S2L_LUT[data[i + 1]];
-    const b = LR_S2L_LUT[data[i + 2]];
-
-    // Linear sRGB (D65) -> Linear ProPhoto RGB (D50)
-    let pr = 0.529317 * r + 0.330092 * g + 0.140588 * b;
-    let pg = 0.098368 * r + 0.873465 * g + 0.028169 * b;
-    let pb = 0.016879 * r + 0.117663 * g + 0.865457 * b;
-
-    if (doExp) {
-      pr = pr <= 0 ? 0 : pr >= 1 ? 1 : (expA * pr) / (1.0 + expAm1 * pr);
-      pg = pg <= 0 ? 0 : pg >= 1 ? 1 : (expA * pg) / (1.0 + expAm1 * pg);
-      pb = pb <= 0 ? 0 : pb >= 1 ? 1 : (expA * pb) / (1.0 + expAm1 * pb);
-    }
-
-    if (doSat) {
-      const y = 0.2880402 * pr + 0.7118741 * pg + 0.0000857 * pb;
-      pr = y + (pr - y) * satFactor; if (pr < 0) pr = 0;
-      pg = y + (pg - y) * satFactor; if (pg < 0) pg = 0;
-      pb = y + (pb - y) * satFactor; if (pb < 0) pb = 0;
-    }
-
-    // Linear ProPhoto (D50) -> Linear sRGB (D65)
-    const sr = 2.034193 * pr - 0.727420 * pg - 0.306766 * pb;
-    const sg = -0.228811 * pr + 1.231729 * pg - 0.002922 * pb;
-    const sb = -0.008565 * pr - 0.153273 * pg + 1.161839 * pb;
-
-    data[i] = LR_L2S_LUT[sr <= 0 ? 0 : sr >= 1 ? LR_L2S_SIZE : (sr * LR_L2S_SIZE + 0.5) | 0];
-    data[i + 1] = LR_L2S_LUT[sg <= 0 ? 0 : sg >= 1 ? LR_L2S_SIZE : (sg * LR_L2S_SIZE + 0.5) | 0];
-    data[i + 2] = LR_L2S_LUT[sb <= 0 ? 0 : sb >= 1 ? LR_L2S_SIZE : (sb * LR_L2S_SIZE + 0.5) | 0];
-  }
-}
 
 function renderLightroomSample() {
   const origCanvas = lrOrigCanvasRef.value;
@@ -163,7 +111,11 @@ function renderLightroomSample() {
 
   if (studioStore.cfg.lightroom) {
     const srcData = origCtx.getImageData(0, 0, w, h);
-    applyLightroom2018ToRgbaData(srcData.data, studioStore.cfg.exposureEv, studioStore.cfg.saturationPct);
+    applyLightroomPresetToRgbaData(srcData.data, {
+      preset: studioStore.cfg.lightroomPreset,
+      exposureEv: studioStore.cfg.exposureEv,
+      saturationPct: studioStore.cfg.saturationPct,
+    });
     gradedCtx.putImageData(srcData, 0, 0);
   } else {
     gradedCtx.drawImage(lrSampleImg, 0, 0, w, h);
@@ -192,7 +144,12 @@ watch(
 );
 
 watch(
-  () => [studioStore.cfg.lightroom, studioStore.cfg.exposureEv, studioStore.cfg.saturationPct],
+  () => [
+    studioStore.cfg.lightroom,
+    studioStore.cfg.lightroomPreset,
+    studioStore.cfg.exposureEv,
+    studioStore.cfg.saturationPct,
+  ],
   () => renderLightroomSample()
 );
 
@@ -204,6 +161,7 @@ async function handleSaveServerLightroom() {
       method: 'POST',
       json: {
         lightroom_enabled: Boolean(studioStore.cfg.lightroom),
+        lightroom_preset: studioStore.cfg.lightroomPreset || 'classic',
         exposure_ev: Number(studioStore.cfg.exposureEv),
         saturation_pct: Number(studioStore.cfg.saturationPct),
       },
@@ -419,8 +377,32 @@ onMounted(() => {
             class="btn-outline-sm !min-h-[32px] !px-3 !text-xs"
             @click="resetLightroomDefaults"
           >
-            <span>Đặt lại chuẩn (+0.4 EV / +30%)</span>
+            <span>Đặt lại chuẩn preset</span>
           </button>
+        </div>
+
+        <div
+          class="space-y-2 transition-opacity"
+          :class="{ 'opacity-45 pointer-events-none': !studioStore.cfg.lightroom }"
+        >
+          <div class="text-xs font-medium text-foreground">Preset Lightroom</div>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <button
+              v-for="preset in LIGHTROOM_PRESETS"
+              :key="preset.id"
+              type="button"
+              class="text-left rounded-xl border px-3 py-2.5 transition-colors"
+              :class="
+                studioStore.cfg.lightroomPreset === preset.id
+                  ? 'border-primary bg-primary/10 text-foreground'
+                  : 'border-border bg-background/60 text-muted hover:text-foreground'
+              "
+              @click="selectLightroomPreset(preset.id)"
+            >
+              <div class="text-xs font-semibold">{{ preset.label }}</div>
+              <div class="hint-xs mt-0.5">{{ preset.description }}</div>
+            </button>
+          </div>
         </div>
 
         <div
@@ -484,7 +466,7 @@ onMounted(() => {
             <span class="text-[11px] font-medium text-muted">
               Sau Lightroom ({{
                 studioStore.cfg.lightroom
-                  ? `${Number(studioStore.cfg.exposureEv) >= 0 ? '+' : ''}${Number(studioStore.cfg.exposureEv).toFixed(2)} EV / ${Number(studioStore.cfg.saturationPct) >= 0 ? '+' : ''}${studioStore.cfg.saturationPct}%`
+                  ? `${activeLrPresetMeta.shortLabel} • ${Number(studioStore.cfg.exposureEv) >= 0 ? '+' : ''}${Number(studioStore.cfg.exposureEv).toFixed(2)} EV / ${Number(studioStore.cfg.saturationPct) >= 0 ? '+' : ''}${studioStore.cfg.saturationPct}%`
                   : 'Đang tắt'
               }})
             </span>

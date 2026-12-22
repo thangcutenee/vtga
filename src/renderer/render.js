@@ -12,7 +12,7 @@ import {
   measurePilTextBBox,
 } from '../pil/draw.js';
 import { Resampling, darker, newImage } from '../pil/index.js';
-import { applyLightroom2018ToRgbBuffer } from '../processor/constants.js';
+import { applyLightroomPresetToBuffer, normalizeLightroomPreset } from '../processor/lightroom-presets.js';
 import { alignUtCardOcd, makeHorizontalUtCard } from '../processor/ut-toptinh.js';
 import { pyRound } from '../py/index.js';
 import {
@@ -895,9 +895,17 @@ export async function renderPoster(payload) {
   }
 
   if (payload.lightroom_enabled !== false) {
-    const expEv = Number(payload.exposure_ev ?? 0.40);
-    const satPct = Number(payload.saturation_pct ?? 30.0);
-    applyLightroom2018ToRgbBuffer(canvas.data, expEv, satPct, 3);
+    const preset = normalizeLightroomPreset(payload.lightroom_preset, 'classic');
+    const defaultEv = preset === 'aov_glow' ? 0.0 : 0.40;
+    const defaultSat = preset === 'aov_glow' ? 0.0 : 30.0;
+    const expEv = Number(payload.exposure_ev ?? defaultEv);
+    const satPct = Number(payload.saturation_pct ?? defaultSat);
+    applyLightroomPresetToBuffer(canvas.data, {
+      preset,
+      exposureEv: expEv,
+      saturationPct: satPct,
+      stride: 3,
+    });
   }
 
   const actualInlineK = isInlineTop ? inlineTopCols : 0;

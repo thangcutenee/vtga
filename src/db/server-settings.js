@@ -1,5 +1,6 @@
 import { logger } from '../logger.js';
 import { prepareStmt, runTx, withDbConn } from './connection.js';
+import { DEFAULT_LIGHTROOM_PRESET, LEGACY_LIGHTROOM_PRESET, normalizeLightroomPreset } from '../processor/lightroom-presets.js';
 
 export const POSTER_DEFAULTS_KEY = 'poster_defaults';
 export const STORAGE_SETTINGS_KEY = 'storage_settings';
@@ -11,9 +12,10 @@ export const DEFAULT_POSTER_DEFAULTS = Object.freeze({
   outer_margin_px: 12,
   top_badge_scale: 60,
   lightroom_enabled: true,
+  lightroom_preset: DEFAULT_LIGHTROOM_PRESET,
   editor_color_enabled: false,
-  exposure_ev: 0.4,
-  saturation_pct: 30,
+  exposure_ev: 0,
+  saturation_pct: 0,
   version: 1,
   updated_at: '',
 });
@@ -60,6 +62,21 @@ function normalizeUnit(raw, fallback = 'hours') {
 export function sanitizePosterDefaults(raw = {}, prev = null) {
   const src = raw && typeof raw === 'object' ? raw : {};
   const prevObj = prev && typeof prev === 'object' ? prev : DEFAULT_POSTER_DEFAULTS;
+
+  let preset;
+  if (src.lightroom_preset !== undefined) {
+    preset = normalizeLightroomPreset(src.lightroom_preset, LEGACY_LIGHTROOM_PRESET);
+  } else if (prev && prev.lightroom_preset) {
+    preset = normalizeLightroomPreset(prev.lightroom_preset, LEGACY_LIGHTROOM_PRESET);
+  } else if (src.exposure_ev !== undefined || src.saturation_pct !== undefined) {
+    preset = LEGACY_LIGHTROOM_PRESET;
+  } else {
+    preset = DEFAULT_LIGHTROOM_PRESET;
+  }
+
+  const defaultEv = preset === 'aov_glow' ? 0 : 0.4;
+  const defaultSat = preset === 'aov_glow' ? 0 : 30;
+
   return {
     row_gap_px: clampInt(src.row_gap_px, prevObj.row_gap_px ?? 24, 0, 100),
     block_gap_px: clampInt(src.block_gap_px, prevObj.block_gap_px ?? 9, 0, 60),
@@ -67,9 +84,10 @@ export function sanitizePosterDefaults(raw = {}, prev = null) {
     outer_margin_px: clampInt(src.outer_margin_px, prevObj.outer_margin_px ?? 12, 0, 60),
     top_badge_scale: clampInt(src.top_badge_scale, prevObj.top_badge_scale ?? 60, 30, 95),
     lightroom_enabled: src.lightroom_enabled === undefined ? (prevObj.lightroom_enabled !== false) : Boolean(src.lightroom_enabled),
+    lightroom_preset: preset,
     editor_color_enabled: src.editor_color_enabled === undefined ? Boolean(prevObj.editor_color_enabled === true) : Boolean(src.editor_color_enabled),
-    exposure_ev: clampFloat(src.exposure_ev, prevObj.exposure_ev ?? 0.4, -0.5, 1.2, 2),
-    saturation_pct: clampInt(src.saturation_pct, prevObj.saturation_pct ?? 30, -30, 80),
+    exposure_ev: clampFloat(src.exposure_ev, prevObj.exposure_ev ?? defaultEv, -0.5, 1.2, 2),
+    saturation_pct: clampInt(src.saturation_pct, prevObj.saturation_pct ?? defaultSat, -30, 80),
     version: Math.max(1, Number.parseInt(String(src.version ?? prevObj.version ?? 1), 10) || 1),
     updated_at: String(src.updated_at ?? prevObj.updated_at ?? ''),
   };
