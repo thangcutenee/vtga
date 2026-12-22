@@ -1071,13 +1071,77 @@ onBeforeUnmount(() => {
         </div>
       </div>
 
+      <!-- Dedicated Box: Auto Welcome Bonus for New Accounts -->
+      <div class="p-3.5 sm:p-4 rounded-xl bg-background border border-primary/30 space-y-3">
+        <div class="row-between flex-wrap gap-2">
+          <div>
+            <div class="text-sm font-semibold text-foreground flex items-center gap-2">
+              <i class="fa-solid fa-gift text-primary text-xs" aria-hidden="true"></i>
+              <span>Quà tặng tự động khi tạo tài khoản mới</span>
+            </div>
+            <div class="text-xs text-muted mt-0.5">
+              Tự động cộng lượt ghép và tiền vào ví VNĐ ngay khi khách đăng ký nick mới (áp dụng cả Email &amp; Google)
+            </div>
+          </div>
+          <span class="det-chip tabular-nums">
+            {{
+              Number(defaultPosterCreditsInput || 0) > 0 || Number(defaultBalanceVndInput || 0) > 0
+                ? `Tặng ngay: +${Math.max(0, Number(defaultPosterCreditsInput || 0))} lượt · +${formatVnd(Math.max(0, Number(defaultBalanceVndInput || 0)))}`
+                : 'Đang tắt (0 lượt · 0đ)'
+            }}
+          </span>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end">
+          <div class="sm:col-span-4">
+            <label for="dash-def-credits" class="lbl-xs">Lượt ghép tặng nick mới</label>
+            <input
+              id="dash-def-credits"
+              v-model.number="defaultPosterCreditsInput"
+              type="number"
+              min="0"
+              max="10000"
+              placeholder="0"
+              class="hub-input-sm tabular-nums font-semibold"
+              @input="limitFormDirty = true"
+            />
+          </div>
+
+          <div class="sm:col-span-4">
+            <label for="dash-def-balance" class="lbl-xs">Số tiền tặng nick mới (VNĐ)</label>
+            <input
+              id="dash-def-balance"
+              v-model.number="defaultBalanceVndInput"
+              type="number"
+              min="0"
+              step="1000"
+              max="100000000"
+              placeholder="0"
+              class="hub-input-sm tabular-nums font-semibold"
+              @input="limitFormDirty = true"
+            />
+          </div>
+
+          <div class="sm:col-span-4 flex sm:justify-end">
+            <button
+              type="button"
+              class="btn-merge-gold !min-h-9 px-4 w-full sm:w-auto"
+              :disabled="limitBusy"
+              @click="handleSaveLimitConfig"
+            >
+              <span>Lưu quà nick mới</span>
+            </button>
+          </div>
+        </div>
+      </div>
+
       <div class="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
         <!-- Left 7 cols: Default New User Limits & VND Render Price -->
         <div class="lg:col-span-7 p-3.5 rounded-xl bg-background border border-border space-y-3">
           <div class="row-between flex-wrap gap-2">
             <div>
               <div class="text-sm font-semibold text-foreground">
-                Quy tắc nick mới, Đơn giá / tấm skin (VNĐ) &amp; Hạn chỉnh sửa
+                Đơn giá / tấm skin (VNĐ) &amp; Hạn chỉnh sửa
               </div>
               <div class="text-xs text-muted mt-0.5">
                 Tiền VNĐ = Số tấm skin × Đơn giá (VD: 200đ/tấm). Nếu có lượt ghép: mỗi lần ghép hoặc sửa tăng tấm = 1 lượt ghép.
@@ -1089,34 +1153,6 @@ onBeforeUnmount(() => {
           </div>
 
           <div class="grid grid-cols-2 sm:grid-cols-3 gap-3 items-end">
-            <div>
-              <label for="dash-def-credits" class="lbl-xs">Lượt ghép nick mới</label>
-              <input
-                id="dash-def-credits"
-                v-model.number="defaultPosterCreditsInput"
-                type="number"
-                min="0"
-                max="10000"
-                class="hub-input-sm tabular-nums font-semibold"
-                @input="limitFormDirty = true"
-              />
-            </div>
-
-            <div>
-              <label for="dash-def-balance" class="lbl-xs">Tiền ví nick mới (VNĐ)</label>
-              <input
-                id="dash-def-balance"
-                v-model.number="defaultBalanceVndInput"
-                type="number"
-                min="0"
-                step="1000"
-                max="100000000"
-                placeholder="0"
-                class="hub-input-sm tabular-nums font-semibold"
-                @input="limitFormDirty = true"
-              />
-            </div>
-
             <div v-if="garenaEnabled">
               <label for="dash-def-garena" class="lbl-xs">Garena/ngày</label>
               <input
@@ -1178,7 +1214,7 @@ onBeforeUnmount(() => {
                 :disabled="limitBusy"
                 @click="handleSaveLimitConfig"
               >
-                <span>Lưu quy tắc &amp; đơn giá</span>
+                <span>Lưu đơn giá &amp; hạn sửa</span>
               </button>
             </div>
           </div>
