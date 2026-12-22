@@ -87,6 +87,19 @@ export function resolveVipInfo(qhRaw) {
   return { level: 10, cap: 100000, image: '/data/vip/vip_10.jpg', text: `${qh}/100000`, qh };
 }
 
+export const RANK_TAG_OPTIONS = Object.freeze([
+  { id: 'chien_than', label: 'Chiến Thần', shortLabel: 'C.Thần', image: '/rank_tags/chien_than.png' },
+  { id: 'chien_tuong', label: 'Chiến Tướng', shortLabel: 'C.Tướng', image: '/rank_tags/chien_tuong.png' },
+  { id: 'thach_dau', label: 'Thách Đấu', shortLabel: 'T.Đấu', image: '/rank_tags/thach_dau.png' },
+]);
+
+export function resolveRankTagInfo(rawId) {
+  const key = String(rawId || '').trim().toLowerCase();
+  if (!key) return null;
+  const found = RANK_TAG_OPTIONS.find((x) => x.id === key);
+  return found ? { id: found.id, label: found.label, shortLabel: found.shortLabel, image: found.image } : null;
+}
+
 export function getEffectiveSkinTagId(sk, skinTags = DEFAULT_SKIN_TAGS) {
   if (!sk) return '';
   const tags = Array.isArray(skinTags) && skinTags.length ? skinTags : DEFAULT_SKIN_TAGS;

@@ -12,7 +12,7 @@ import { useStudioStore } from '../stores/studio.js';
 import { useUiStore } from '../stores/ui.js';
 import { formatDiscountLabel, formatVnd, normalizeVi } from '../utils/formatters.js';
 import { FORMULA_PRESETS } from '../utils/posterLayout.js';
-import { BAG_ITEM_DEFS, EVO_ROMAN_LABELS, resolveVipInfo, parseVipQh, MIN_VIP_CARD_QH } from '../utils/skinRules.js';
+import { BAG_ITEM_DEFS, EVO_ROMAN_LABELS, resolveVipInfo, parseVipQh, MIN_VIP_CARD_QH, RANK_TAG_OPTIONS } from '../utils/skinRules.js';
 
 const router = useRouter();
 const authStore = useAuthStore();
@@ -128,6 +128,7 @@ const activeFilterBadgesCount = computed(() => {
   if (studio.optTopBannerProfile) c++;
   if (studio.optCustomAvatar) c++;
   if (studio.optVipCard) c++;
+  if (studio.activeRankTagPayload) c++;
   if (studio.cfg.bigSSSLogo) c++;
   return c;
 });
@@ -1704,6 +1705,41 @@ onBeforeUnmount(() => {
                         Phóng to nhãn huy hiệu SSS trên các trang phục từ bậc SSS trở lên
                       </span>
                     </label>
+
+                    <!-- 10. Mác Rank -->
+                    <div class="sm:col-span-2 p-3 rounded-xl border border-border bg-background space-y-2">
+                      <label for="hub-rank-tag-select" class="block text-sm font-medium text-foreground">
+                        Mác Rank
+                        <span class="text-xs text-muted">
+                          Chèn mác Chiến Thần / Chiến Tướng / Thách Đấu cạnh Avatar (mặc định: VIP → Mác Rank → Top Tướng → Túi đồ)
+                        </span>
+                      </label>
+                      <div class="flex items-center gap-2">
+                        <select
+                          id="hub-rank-tag-select"
+                          v-model="studio.rankTag"
+                          class="hub-input-sm flex-1 min-w-0"
+                          @change="studio.recalculateLayoutBaseN()"
+                        >
+                          <option value="">-- Chọn mác --</option>
+                          <option v-for="rt in RANK_TAG_OPTIONS" :key="rt.id" :value="rt.id">{{ rt.label }}</option>
+                        </select>
+                        <template v-if="studio.activeRankTagPayload">
+                          <img
+                            :src="studio.activeRankTagPayload.image"
+                            :alt="studio.activeRankTagPayload.label"
+                            class="h-12 w-auto object-contain rounded bg-[#535386] p-0.5 border border-border shrink-0"
+                          />
+                          <button
+                            type="button"
+                            class="h-8 w-8 rounded-full border border-border bg-background text-muted hover:text-foreground flex items-center justify-center shrink-0"
+                            @click="studio.rankTag = ''; studio.recalculateLayoutBaseN()"
+                          >
+                            ×
+                          </button>
+                        </template>
+                      </div>
+                    </div>
                   </div>
                 </div>
               </div>

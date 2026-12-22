@@ -35,6 +35,7 @@ import {
   renderAvatarBox,
   renderBagItemsTile,
   renderInfoBox,
+  renderRankTagTile,
   renderTopTinhTile,
   renderVipTile,
 } from './components.js';
@@ -87,6 +88,7 @@ function fitCoverFast(im, targetW, targetH) {
 
 export const DEFAULT_TOP_ZONE_ORDER = Object.freeze([
   'vip_card',
+  'rank_tag',
   'top_tinh',
   'bag_items',
   'effect',
@@ -118,15 +120,28 @@ export async function collectTopItems(
   evoWheelsList = null,
   vipCard = null,
   bagItemsList = [],
-  topZoneOrder = DEFAULT_TOP_ZONE_ORDER
+  topZoneOrder = DEFAULT_TOP_ZONE_ORDER,
+  rankTag = null
 ) {
   const byZone = {
     top_tinh: [],
     vip_card: [],
+    rank_tag: [],
     bag_items: [],
     effect: [],
     evo_wheel: [],
   };
+  if (rankTag && rankTag.image) {
+    const rim = await openLocalAsset(rankTag.image);
+    if (rim) {
+      byZone.rank_tag.push({
+        im: rim,
+        url: rankTag.image,
+        aspect: rim.width / Math.max(rim.height, 1),
+        zone: 'rank_tag',
+      });
+    }
+  }
   for (const t of topTinhList || []) {
     const im = await openLocalAsset(t.image);
     if (im) {
@@ -200,7 +215,7 @@ function countZoneBreaks(itemsList) {
 
 export function planTopPlacement(combined, evoWheelsList, innerW, cardW, cardH, blockSep, row1Cols, showProfile) {
   const inlineKeep = combined.filter((x) => ['vip_card', 'bag_items', 'evo_wheel'].includes(x.zone));
-  const topBarZones = combined.filter((x) => ['top_tinh', 'effect'].includes(x.zone));
+  const topBarZones = combined.filter((x) => ['rank_tag', 'top_tinh', 'effect'].includes(x.zone));
   const effGap = 6;
 
   const countEffGaps = (lst) => {
@@ -379,13 +394,15 @@ export async function renderPoster(payload) {
   const pad = outerW + outerMarginPx + rowBorderW;
   const innerW = fullCols * cardW;
 
+  const rankTag = payload.rank_tag && payload.rank_tag.image ? payload.rank_tag : null;
   const combinedTop = await collectTopItems(
     topTinh,
     effects,
     evoWheels,
     vipCard,
     items,
-    payload.top_zone_order
+    payload.top_zone_order,
+    rankTag
   );
   const [isInlineTop, inlineTopCols, inlineTopItems, topBars] = planTopPlacement(
     combinedTop,
@@ -690,6 +707,8 @@ export async function renderPoster(payload) {
         tile = renderVipTile(itemInfo.im, wPx, targetH, itemInfo.text || '');
       } else if (ztype === 'bag_items') {
         tile = await renderBagItemsTile(itemInfo.items, wPx, targetH);
+      } else if (ztype === 'rank_tag') {
+        tile = renderRankTagTile(itemInfo.im, wPx, targetH);
       } else if (ztype === 'evo_wheel') {
         tile = fitCover(itemInfo.im, wPx, targetH);
       } else {
@@ -698,7 +717,7 @@ export async function renderPoster(payload) {
         );
       }
       pasteTile(tile, [cxT, yTop]);
-      if (zoneSpans.length > 0 && zoneSpans[zoneSpans.length - 1][0] === ztype && !['effect', 'vip_card', 'bag_items'].includes(ztype)) {
+      if (zoneSpans.length > 0 && zoneSpans[zoneSpans.length - 1][0] === ztype && !['effect', 'vip_card', 'bag_items', 'rank_tag'].includes(ztype)) {
         zoneSpans[zoneSpans.length - 1][2] = cxT + wPx;
       } else {
         zoneSpans.push([ztype, cxT, cxT + wPx]);

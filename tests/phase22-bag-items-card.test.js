@@ -29,10 +29,10 @@ function countNonBackgroundPixels(rgb) {
 
 describe('phase22 bag items tile', () => {
   it('defaults top zone order and normalizes partial orders', () => {
-    assert.deepEqual(DEFAULT_TOP_ZONE_ORDER, ['vip_card', 'top_tinh', 'bag_items', 'effect', 'evo_wheel']);
+    assert.deepEqual(DEFAULT_TOP_ZONE_ORDER, ['vip_card', 'rank_tag', 'top_tinh', 'bag_items', 'effect', 'evo_wheel']);
 
     const normalized = normalizeTopZoneOrder(['bag_items', 'vip_card']);
-    assert.deepEqual(normalized, ['bag_items', 'vip_card', 'top_tinh', 'effect', 'evo_wheel']);
+    assert.deepEqual(normalized, ['bag_items', 'vip_card', 'rank_tag', 'top_tinh', 'effect', 'evo_wheel']);
   });
 
   it('renders bag items tile for 1..4 items with background color and visible pixels', async () => {

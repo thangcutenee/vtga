@@ -27,6 +27,7 @@ import {
   isSpecialSplitEvoSkin,
   isSssOrAboveSkin,
   resolveSkinEvoLevel,
+  resolveRankTagInfo,
   resolveVipInfo,
   sortSkinsList,
   vecL1Dist,
@@ -126,6 +127,7 @@ export const useStudioStore = defineStore('studio', () => {
   const optCustomAvatar = ref(false);
   const optVipCard = ref(false);
   const vipQh = ref('');
+  const rankTag = ref('');
   const optPrintMemo = ref(false);
 
   // Bag Items
@@ -141,7 +143,7 @@ export const useStudioStore = defineStore('studio', () => {
     gts_hong: false,
   });
 
-  const DEFAULT_TOP_ZONE_ORDER = ['vip_card', 'top_tinh', 'bag_items', 'effect', 'evo_wheel'];
+  const DEFAULT_TOP_ZONE_ORDER = ['vip_card', 'rank_tag', 'top_tinh', 'bag_items', 'effect', 'evo_wheel'];
   const DEFAULT_BAG_ITEM_ORDER = ['the_doi_ten', 'da_quy', 'gts_xanh', 'gts_hong'];
   const topZoneOrder = ref([...DEFAULT_TOP_ZONE_ORDER]);
   const bagItemOrder = ref([...DEFAULT_BAG_ITEM_ORDER]);
@@ -390,6 +392,7 @@ export const useStudioStore = defineStore('studio', () => {
     if (!optVipCard.value) return null;
     return resolveVipInfo(vipQh.value);
   });
+  const activeRankTagPayload = computed(() => resolveRankTagInfo(rankTag.value));
 
   function getEffectiveMinEvoLevel() {
     if (optKeepLowEvo.value) return 1;
@@ -466,6 +469,7 @@ export const useStudioStore = defineStore('studio', () => {
       Boolean(hasActiveProfileData.value),
       activeTopTinh.value.map((t) => [t.uid, t.image || '', Number(t.aspect) || 0]),
       activeVipPayload.value ? [activeVipPayload.value.image || '', activeVipPayload.value.text || ''] : null,
+      activeRankTagPayload.value ? activeRankTagPayload.value.id : '',
       activeEffects.value.map((e) => [e.id, e.image || '']),
       activeEvoWheels.value.map((w) => [w.uid, w.image || '']),
       activeItemsPayload.value.map((it) => [it.id, it.qty]),
@@ -494,6 +498,7 @@ export const useStudioStore = defineStore('studio', () => {
     return computeInlineTopCols(nVal, {
       activeTop: activeTopTinh.value,
       activeVip: activeVipPayload.value,
+      activeRankTag: activeRankTagPayload.value,
       activeEffCount: activeEffects.value.length,
       activeWheelsCount: activeEvoWheels.value.length,
       activeBagItemsCount: activeItemsPayload.value.length,
@@ -508,6 +513,7 @@ export const useStudioStore = defineStore('studio', () => {
     showProfile: hasActiveProfileData.value,
     activeTop: activeTopTinh.value,
     activeVip: activeVipPayload.value,
+    activeRankTag: activeRankTagPayload.value,
     activeEffCount: activeEffects.value.length,
     activeWheelsCount: activeEvoWheels.value.length,
     activeBagItemsCount: activeItemsPayload.value.length,
@@ -772,6 +778,7 @@ export const useStudioStore = defineStore('studio', () => {
       selectedEffectIds: selectedEffectIds.value,
       optVipCard: optVipCard.value,
       vipQh: vipQh.value,
+      rankTag: rankTag.value,
       baseN: baseN.value,
       frameShape: frameShape.value,
       topZoneOrder: [...topZoneOrder.value],
@@ -803,6 +810,7 @@ export const useStudioStore = defineStore('studio', () => {
     selectedEffectIds.value = snap.selectedEffectIds || [];
     optVipCard.value = Boolean(snap.optVipCard);
     vipQh.value = String(snap.vipQh ?? '');
+    if (snap.rankTag !== undefined) rankTag.value = String(snap.rankTag || '');
     if (Number.isFinite(Number(snap.baseN)) && Number(snap.baseN) >= 5) {
       baseN.value = Number(snap.baseN);
     }
@@ -1263,6 +1271,7 @@ export const useStudioStore = defineStore('studio', () => {
 
     optVipCard.value = false;
     vipQh.value = '';
+    rankTag.value = '';
     optTltHorizontal.value = false;
     optAutoGold.value = false;
     goldManual.value = '';
@@ -2253,6 +2262,9 @@ export const useStudioStore = defineStore('studio', () => {
         sk.manual_restored = false;
       }
       return fitLastRowKeepingCurrentForm({ pushUndo: false, notify: false });
+    } else if (zone === 'rank_tag') {
+      rankTag.value = '';
+      return fitLastRowKeepingCurrentForm({ pushUndo: false, notify: false });
     } else if (zone === 'ua_thich') {
       const ut = uaThich.value.find((u) => u.uid === id);
       if (ut) {
@@ -2681,6 +2693,7 @@ export const useStudioStore = defineStore('studio', () => {
       opt_print_memo: Boolean(optPrintMemo.value),
       opt_vip_card: Boolean(optVipCard.value),
       vip_qh: String(vipQh.value ?? ''),
+      rank_tag: String(rankTag.value || ''),
       opt_big_sss_logo: Boolean(cfg.bigSSSLogo),
       da_quy_qty: Number(daQuyQty.value) || 0,
       the_doi_ten_qty: Number(theDoiTenQty.value) || 0,
@@ -2784,6 +2797,7 @@ export const useStudioStore = defineStore('studio', () => {
     goldManual.value = profile.gold_text || '';
     qhManual.value = profile.qh_text || '';
 
+    rankTag.value = String(st.rank_tag || '');
     skins.value = Array.isArray(st.skins)
       ? st.skins.map((s) => ({ ...s, uid: s.uid || makeLocalUid('sk') }))
       : [];
@@ -3224,6 +3238,8 @@ export const useStudioStore = defineStore('studio', () => {
 
   return {
     cfg,
+    rankTag,
+    activeRankTagPayload,
     isEditingSavedAccount,
     accountId,
     accountName,

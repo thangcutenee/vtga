@@ -107,6 +107,16 @@ export function renderVipTile(im, targetW, targetH, labelText) {
   return tile.convert('RGB');
 }
 
+export function renderRankTagTile(im, targetW, targetH) {
+  const tile = newImage('RGBA', [targetW, targetH], [...BG_COLOR, 255]);
+  if (!im) return tile.convert('RGB');
+  const fitted = fitContainRgba(im.convert('RGBA'), targetW, targetH);
+  const ox = Math.floor((targetW - fitted.width) / 2);
+  const oy = Math.floor((targetH - fitted.height) / 2);
+  tile.paste(fitted, [ox, oy], fitted);
+  return tile.convert('RGB');
+}
+
 export async function renderBagItemsTile(items, targetW, targetH) {
   const active = (items || [])
     .filter((it) => it && it.image && !['', '0'].includes(String(it.qty ?? '').trim()))

@@ -51,13 +51,14 @@ export function getShapeLabel(shape) {
   return LAYOUT_SHAPE_META[normalizeFrameShape(shape)]?.label || 'Dài';
 }
 
-export const DEFAULT_TOP_ZONE_ORDER = ['vip_card', 'top_tinh', 'bag_items', 'effect', 'evo_wheel'];
+export const DEFAULT_TOP_ZONE_ORDER = ['vip_card', 'rank_tag', 'top_tinh', 'bag_items', 'effect', 'evo_wheel'];
 
 export function computeInlineTopCols(
   baseN,
   {
     activeTop = [],
     activeVip = null,
+    activeRankTag = null,
     activeEffCount = 0,
     activeWheelsCount = 0,
     activeBagItemsCount = 0,
@@ -69,9 +70,11 @@ export function computeInlineTopCols(
 ) {
   const n = Math.max(5, Math.min(32, Number(baseN) || 16));
   const hasBagCard = Number(activeBagItemsCount) > 0;
+  const hasRankTag = Boolean(activeRankTag && activeRankTag.image);
   const totalItems =
     activeTop.length +
     (activeVip ? 1 : 0) +
+    (hasRankTag ? 1 : 0) +
     (hasBagCard ? 1 : 0) +
     activeEffCount +
     activeWheelsCount;
@@ -89,6 +92,7 @@ export function computeInlineTopCols(
     vip_card: activeVip
       ? [{ zone: 'vip_card', w: Math.max(24, Math.round(cardH * (283 / 343))) }]
       : [],
+    rank_tag: hasRankTag ? [{ zone: 'rank_tag', w: Math.max(24, Math.round(cardH * 0.71)) }] : [],
     top_tinh: activeTop.map((t) => ({
       zone: 'top_tinh',
       w: Math.max(24, Math.round(cardH * (Number(t.aspect) || 0.72))),
@@ -140,7 +144,7 @@ export function computeInlineTopCols(
   }
 
   const inlineKeep = items.filter((it) => ['vip_card', 'bag_items', 'evo_wheel'].includes(it.zone));
-  const topBarZones = items.filter((it) => ['top_tinh', 'effect'].includes(it.zone));
+  const topBarZones = items.filter((it) => ['rank_tag', 'top_tinh', 'effect'].includes(it.zone));
   if (inlineKeep.length > 0 && topBarZones.length > 0) {
     let zbInl = 0;
     for (let i = 1; i < inlineKeep.length; i++) {
@@ -236,6 +240,7 @@ export function generateLayoutCandidates(
     showProfile = true,
     activeTop = [],
     activeVip = null,
+    activeRankTag = null,
     activeEffCount = 0,
     activeWheelsCount = 0,
     activeBagItemsCount = 0,
@@ -259,6 +264,7 @@ export function generateLayoutCandidates(
   const hasTopItems =
     activeTop.length +
       (activeVip ? 1 : 0) +
+      (activeRankTag ? 1 : 0) +
       (Number(activeBagItemsCount) > 0 ? 1 : 0) +
       activeEffCount +
       activeWheelsCount >

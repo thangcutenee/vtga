@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { ALLOWED_DATA_SUBDIRS, DATA_DIR, PROJECT_ROOT } from '../config.js';
+import { ALLOWED_DATA_SUBDIRS, DATA_DIR, PROJECT_ROOT, PUBLIC_DIR } from '../config.js';
 import { inspectInternalDataPath } from '../http/upload-guard.js';
 import { isWithinDir } from '../http/utils.js';
 import { openImage } from '../pil/index.js';
@@ -27,6 +27,7 @@ const IMMUTABLE_PREFIXES = [
   'data/accessories/',
   'data/vip/',
   'data/templates/',
+  'rank_tags/',
 ];
 
 /** @type {Map<string, { img: import('../pil/image.js').PilImage, bytes: number, mtimeMs: number, size: number }>} */
@@ -62,6 +63,43 @@ export function isImmutableLibraryAsset(relUrl) {
  * - Callers MUST NEVER mutate the returned PilImage in place (clone via `.copy()` or `.convert(...)` before drawing).
  */
 export async function openCachedLocalAsset(relUrl) {
+  const norm = normalizeAssetRelPath(relUrl);
+  if (/^rank_tags\/[a-z0-9_-]+\.png$/i.test(norm)) {
+    const hit = decodedCache.get(norm);
+    if (hit) {
+      decodedCache.delete(norm);
+      decodedCache.set(norm, hit);
+      return hit.img;
+    }
+
+    const p = path.resolve(PUBLIC_DIR, norm);
+    if (!isWithinDir(p, PUBLIC_DIR)) return null;
+
+    try {
+      if (!fs.statSync(p).isFile()) return null;
+    } catch {
+      return null;
+    }
+
+    const img = await openImage(p);
+    const bytes = img.data.byteLength;
+    if (bytes <= DECODED_MAX_BYTES) {
+      const prev = decodedCache.get(norm);
+      if (prev) {
+        decodedBytes -= prev.bytes;
+        decodedCache.delete(norm);
+      }
+      while (decodedCache.size > 0 && decodedBytes + bytes > DECODED_MAX_BYTES) {
+        const [oldestKey, oldestVal] = decodedCache.entries().next().value;
+        decodedBytes -= oldestVal.bytes;
+        decodedCache.delete(oldestKey);
+      }
+      decodedCache.set(norm, { img, bytes, mtimeMs: 0, size: 0 });
+      decodedBytes += bytes;
+    }
+    return img;
+  }
+
   const inspected = inspectInternalDataPath(relUrl);
   if (!inspected.isDataRef || !inspected.safe || !RENDER_ALLOWED_DATA_SUBDIRS.has(inspected.topDir)) {
     return null;

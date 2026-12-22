@@ -13,7 +13,7 @@ import { useStudioStore } from '../stores/studio.js';
 import { useUiStore } from '../stores/ui.js';
 import { formatVnd } from '../utils/formatters.js';
 import { LIGHTROOM_PRESETS, getLightroomPresetMeta } from '@/utils/lightroomPresets';
-import { getWaveAccForSkin, isEvoSkin } from '../utils/skinRules.js';
+import { getWaveAccForSkin, isEvoSkin, RANK_TAG_OPTIONS } from '../utils/skinRules.js';
 
 const TOP_BADGE_PILLS = [
   { key: 'khu_vuc', label: 'Vùng' },
@@ -177,6 +177,7 @@ const previewSignature = computed(() =>
     topTinh: studio.activeTopTinh.map((t) => [t.uid, t.image || '', t.badge_type || 'khu_vuc']),
     topZoneOrder: studio.topZoneOrder,
     vip: studio.activeVipPayload ? [studio.activeVipPayload.image, studio.activeVipPayload.text] : null,
+    rankTag: studio.activeRankTagPayload ? studio.activeRankTagPayload.id : '',
     evoW: studio.activeEvoWheels.map((w) => [w.uid, w.image || '']),
     eff: studio.activeEffects.map((e) => [e.id, e.image || '']),
     tlt: studio.activeUaThich.map((u) => [u.uid, u.image || '']),
@@ -475,12 +476,13 @@ const activeWaveSkins = computed(() =>
     .filter((x) => Boolean(x.wave))
 );
 
-const TOP_GROUP_ZONES = new Set(['vip_card', 'top_tinh', 'bag_items', 'effect', 'evo_wheel']);
+const TOP_GROUP_ZONES = new Set(['vip_card', 'rank_tag', 'top_tinh', 'bag_items', 'effect', 'evo_wheel']);
 
 const hasTopShowcaseGroup = computed(
   () =>
     studio.activeTopTinh.length > 0 ||
     Boolean(studio.activeVipPayload) ||
+    Boolean(studio.activeRankTagPayload) ||
     studio.activeEvoWheels.length > 0 ||
     studio.activeEffects.length > 0 ||
     studio.activeItemsPayload.length > 0
@@ -494,6 +496,8 @@ const orderedActiveTopZones = computed(() => {
       switch (z) {
         case 'vip_card':
           return Boolean(studio.activeVipPayload);
+        case 'rank_tag':
+          return Boolean(studio.activeRankTagPayload);
         case 'top_tinh':
           return studio.activeTopTinh.length > 0;
         case 'bag_items':
@@ -508,6 +512,11 @@ const orderedActiveTopZones = computed(() => {
     })
     .sort((a, b) => (rank.get(a) ?? Number.MAX_SAFE_INTEGER) - (rank.get(b) ?? Number.MAX_SAFE_INTEGER));
 });
+
+function selectEditorRankTag(id) {
+  studio.pushUndoSnapshot();
+  studio.rankTag = id;
+}
 
 const topBadgeOverlayStyle = computed(() => {
   const scalePct = Math.max(30, Math.min(95, Number(studio.cfg.topBadgeScale ?? 60)));
@@ -1841,6 +1850,7 @@ onBeforeUnmount(() => {
         <div class="text-sm font-semibold text-foreground flex flex-wrap items-center gap-x-2 gap-y-1">
           <span>Top Tỉnh ({{ studio.activeTopTinh.length }})</span>
           <span v-if="studio.activeVipPayload">· VIP {{ studio.activeVipPayload.level }}</span>
+          <span v-if="studio.activeRankTagPayload">· Mác {{ studio.activeRankTagPayload.label }}</span>
           <span>· Túi đồ ({{ studio.activeItemsPayload.length }})</span>
           <span v-if="studio.activeEvoWheels.length">· Tiến Hóa ({{ studio.activeEvoWheels.length }})</span>
           <span v-if="studio.activeEffects.length">· Hiệu Ứng ({{ studio.activeEffects.length }})</span>
@@ -1853,6 +1863,15 @@ onBeforeUnmount(() => {
             Đang chọn {{ swapState.label }} — bấm thẻ cùng nhóm để đổi vị trí hoặc thẻ nhóm khác để dời cả nhóm
             <button type="button" class="underline ml-1" @click="clearSwap">Huỷ</button>
           </span>
+          <select
+            v-model="studio.rankTag"
+            class="hub-input-sm !h-7 !py-0 !px-2 !text-[11px] !w-auto"
+            aria-label="Chọn Mác Rank"
+            @change="studio.fitLastRowKeepingCurrentForm({ pushUndo: false, notify: false })"
+          >
+            <option value="">+ Mác Rank</option>
+            <option v-for="rt in RANK_TAG_OPTIONS" :key="rt.id" :value="rt.id">Mác: {{ rt.label }}</option>
+          </select>
           <button
             type="button"
             class="btn-outline-sm !min-h-7 !px-2.5 !text-[11px]"
@@ -1900,6 +1919,55 @@ onBeforeUnmount(() => {
               <div class="evo-pills-row">
                 <button type="button" class="evo-mini-btn active !px-1.5" @click.stop="handleEditVipQh">
                   Sửa QH
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Rank Tag Card -->
+          <div
+            v-else-if="zoneKey === 'rank_tag' && studio.activeRankTagPayload"
+            class="clean-card"
+            :class="{
+              'swap-active': swapState.zone === 'rank_tag',
+              'drag-over': dragState.overZone === 'rank_tag',
+            }"
+            draggable="true"
+            @click="handleZoneCardClick('rank_tag', 'rank', `Mác ${studio.activeRankTagPayload.label}`)"
+            @dragstart="onZoneDragStart($event, 'rank_tag', 'rank')"
+            @dragover="onZoneDragOver($event, 'rank_tag', 'rank')"
+            @dragleave="onZoneDragLeave('rank_tag', 'rank')"
+            @drop="onZoneDrop($event, 'rank_tag', 'rank')"
+            @dragend="onZoneDragEnd"
+          >
+            <div class="clean-card-thumb !aspect-[244/357] !bg-[#535386]">
+              <img
+                class="main-img !object-contain p-0.5"
+                :src="studio.activeRankTagPayload.image"
+                :alt="studio.activeRankTagPayload.label"
+              />
+              <span class="card-pos-num">Mác Rank</span>
+              <button
+                type="button"
+                class="card-x-btn"
+                title="Ẩn Mác Rank"
+                @click.stop="handleRemoveSingleZoneItem('rank_tag', 'rank', 'Mác Rank')"
+              >
+                <i class="fa-solid fa-xmark text-[9px]"></i>
+              </button>
+            </div>
+            <div class="clean-card-footer" @click.stop>
+              <div class="clean-skin-title">{{ studio.activeRankTagPayload.label }}</div>
+              <div class="evo-pills-row">
+                <button
+                  v-for="rt in RANK_TAG_OPTIONS"
+                  :key="rt.id"
+                  type="button"
+                  class="evo-mini-btn"
+                  :class="{ active: studio.rankTag === rt.id }"
+                  @click.stop="selectEditorRankTag(rt.id)"
+                >
+                  {{ rt.shortLabel }}
                 </button>
               </div>
             </div>

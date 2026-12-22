@@ -26,6 +26,10 @@ export default defineConfig({
         target: 'http://127.0.0.1:8686',
         changeOrigin: false,
       },
+      '/rank_tags': {
+        target: 'http://127.0.0.1:8686',
+        changeOrigin: false,
+      },
     },
   },
   build: {
