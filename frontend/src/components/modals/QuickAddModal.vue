@@ -8,6 +8,8 @@ import {
   BAG_ITEM_DEFS,
   DEFAULT_SKIN_TAGS,
   getEffectiveSkinTagId,
+  parseVipQh,
+  MIN_VIP_CARD_QH,
   resolveVipInfo,
 } from '../../utils/skinRules.js';
 import BaseModal from '../common/BaseModal.vue';
@@ -100,6 +102,12 @@ const vipPreviewLabel = computed(() => {
   const info = resolveVipInfo(studio.vipQh);
   if (!info) return '';
   return `→ VIP ${info.level} (${info.text})`;
+});
+
+const vipBelowMinNotice = computed(() => {
+  if (!studio.optVipCard) return false;
+  const qh = parseVipQh(studio.vipQh);
+  return qh !== null && qh < MIN_VIP_CARD_QH;
 });
 
 function toThumb(url) {
@@ -314,6 +322,9 @@ function applyChangesToPreview() {
           />
           <span v-if="vipPreviewLabel" class="font-bold text-amber-600 dark:text-amber-400">
             {{ vipPreviewLabel }}
+          </span>
+          <span v-else-if="vipBelowMinNotice" class="font-medium text-muted">
+            Dưới 10.000 QH (không ghép vào ảnh)
           </span>
         </div>
 

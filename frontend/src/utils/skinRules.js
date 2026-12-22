@@ -67,6 +67,8 @@ export const BAG_ITEM_DEFS = [
   { key: 'gts_hong', qtyProp: 'gtsHongQty', label: 'Giấy Tuyệt Sắc Hồng', shortLabel: 'GTS Hồng', image: '/data/items/gts_hong.png' },
 ];
 
+export const MIN_VIP_CARD_QH = 10000;
+
 export function parseVipQh(raw) {
   const s = String(raw ?? '').trim().toLowerCase().replace(/\s+/g, '');
   if (!s) return null;
@@ -78,7 +80,7 @@ export function parseVipQh(raw) {
 
 export function resolveVipInfo(qhRaw) {
   const qh = parseVipQh(qhRaw);
-  if (qh === null) return null;
+  if (qh === null || qh < MIN_VIP_CARD_QH) return null;
   if (qh < 20000) return { level: 7, cap: 20000, image: '/data/vip/vip_7.jpg', text: `${qh}/20000`, qh };
   if (qh < 50000) return { level: 8, cap: 50000, image: '/data/vip/vip_8.png', text: `${qh}/50000`, qh };
   if (qh < 100000) return { level: 9, cap: 100000, image: '/data/vip/vip_9.jpg', text: `${qh}/100000`, qh };

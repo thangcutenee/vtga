@@ -12,7 +12,7 @@ import { useStudioStore } from '../stores/studio.js';
 import { useUiStore } from '../stores/ui.js';
 import { formatDiscountLabel, formatVnd, normalizeVi } from '../utils/formatters.js';
 import { FORMULA_PRESETS } from '../utils/posterLayout.js';
-import { BAG_ITEM_DEFS, EVO_ROMAN_LABELS, resolveVipInfo } from '../utils/skinRules.js';
+import { BAG_ITEM_DEFS, EVO_ROMAN_LABELS, resolveVipInfo, parseVipQh, MIN_VIP_CARD_QH } from '../utils/skinRules.js';
 
 const router = useRouter();
 const authStore = useAuthStore();
@@ -137,6 +137,12 @@ const vipPreviewLabel = computed(() => {
   const info = resolveVipInfo(studio.vipQh);
   if (!info) return '';
   return `VIP ${info.level} (${info.text})`;
+});
+
+const vipBelowMinNotice = computed(() => {
+  if (!studio.optVipCard) return false;
+  const qh = parseVipQh(studio.vipQh);
+  return qh !== null && qh < MIN_VIP_CARD_QH;
 });
 
 const sortedFilteredEffects = computed(() => {
@@ -1565,6 +1571,7 @@ onBeforeUnmount(() => {
                         <span v-if="vipPreviewLabel" class="block text-xs font-medium text-[var(--warning)]">
                           Mức nhận diện: {{ vipPreviewLabel }}
                         </span>
+                        <span v-else-if="vipBelowMinNotice" class="block text-xs font-medium text-muted">Dưới 10.000 QH — sẽ không ghép thẻ VIP vào ảnh</span>
                       </div>
                     </div>
 

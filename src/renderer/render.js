@@ -247,7 +247,16 @@ export function splitSkinsRule8(skins, baseN, showProfile, inlineTopCols = 0) {
 export async function renderPoster(payload) {
   const skins = payload.skins || [];
   const topTinh = payload.top_tinh || [];
-  const vipCard = payload.vip_card || null;
+  const rawVipCard = payload.vip_card || null;
+  let vipCard = rawVipCard;
+  if (rawVipCard && typeof rawVipCard === 'object') {
+    const qhFromField = rawVipCard.qh !== undefined && rawVipCard.qh !== null ? Number(rawVipCard.qh) : NaN;
+    const qhFromText = Number.parseInt(String(rawVipCard.text || '').split('/')[0].replace(/[^0-9]/g, ''), 10);
+    const qhNum = Number.isFinite(qhFromField) ? qhFromField : qhFromText;
+    if (Number.isFinite(qhNum) && qhNum < 10000) {
+      vipCard = null;
+    }
+  }
   const effects = payload.effects || [];
   const evoWheels = payload.evo_wheels || [];
   const uaThich = payload.ua_thich || [];
