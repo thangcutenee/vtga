@@ -107,6 +107,128 @@ export function renderVipTile(im, targetW, targetH, labelText) {
   return tile.convert('RGB');
 }
 
+export async function renderBagItemsTile(items, targetW, targetH) {
+  const active = (items || [])
+    .filter((it) => it && it.image && !['', '0'].includes(String(it.qty ?? '').trim()))
+    .slice(0, 4);
+  const tile = newImage('RGBA', [targetW, targetH], [...BG_COLOR, 255]);
+  if (active.length === 0) return tile.convert('RGB');
+  const batchedOps = [];
+
+  async function drawSlot(itObj, slotX, slotY, slotW, slotH, iconRatio = 0.62, fontRatio = 0.24) {
+    const iconIm = await openLocalAsset(itObj.image);
+    if (!iconIm) return;
+    const maxIcW = Math.max(16, Math.floor(slotW * 0.86));
+    const maxIcH = Math.max(16, Math.floor(slotH * iconRatio));
+    const ic = getCachedFittedBadge(itObj.image, 'bag_tile_item', maxIcW, maxIcH, () => {
+      const f = fitContainRgba(iconIm.convert('RGBA'), maxIcW, maxIcH);
+      const rad = Math.max(4, Math.min(10, Math.floor(Math.min(f.width, f.height) / 11)));
+      const rmask = makeRoundedRectMask(f.width, f.height, rad);
+      const alpha = f.split()[3];
+      f.putalpha(darker(alpha, rmask));
+      return f;
+    });
+
+    const qty = String(itObj.qty || '').trim();
+    let gh = 0;
+    let gw = 0;
+    let qb = [0, 0, 0, 0];
+    let font = null;
+    if (qty) {
+      let fsize = Math.max(13, Math.trunc(slotH * fontRatio));
+      font = getBoldFontSpec(fsize);
+      qb = measureCanvasInkBBox(qty, font);
+      gw = Math.max(1, qb[2] - qb[0]);
+      gh = Math.max(1, qb[3] - qb[1]);
+      const maxQw = slotW * 0.92;
+      while (gw > maxQw && fsize > 10) {
+        fsize--;
+        font = getBoldFontSpec(fsize);
+        qb = measureCanvasInkBBox(qty, font);
+        gw = Math.max(1, qb[2] - qb[0]);
+        gh = Math.max(1, qb[3] - qb[1]);
+      }
+    }
+
+    const gap = Math.max(3, Math.trunc(slotH * 0.05));
+    const totalContentH = ic.height + gap + gh;
+    const startY = slotY + Math.max(0, Math.floor((slotH - totalContentH) / 2));
+    const ix = slotX + Math.floor((slotW - ic.width) / 2);
+    tile.paste(ic, [ix, startY], ic);
+
+    if (qty && font) {
+      const qx = slotX + Math.floor((slotW - gw) / 2) - qb[0];
+      const qy = startY + ic.height + gap - qb[1];
+      const offsets = [
+        [-1, 0],
+        [1, 0],
+        [0, -1],
+        [0, 1],
+      ];
+      for (const [dx, dy] of offsets) {
+        batchedOps.push({
+          type: 'text',
+          x: qx + dx,
+          y: qy + dy,
+          text: qty,
+          font,
+          fill: [24, 26, 56, 200],
+        });
+      }
+      batchedOps.push({
+        type: 'text',
+        x: qx,
+        y: qy,
+        text: qty,
+        font,
+        fill: [255, 255, 255, 255],
+      });
+    }
+  }
+
+  const n = active.length;
+  if (n === 1) {
+    const padX = Math.max(6, Math.trunc(targetW * 0.08));
+    const padY = Math.max(8, Math.trunc(targetH * 0.10));
+    await drawSlot(active[0], padX, padY, targetW - 2 * padX, targetH - 2 * padY, 0.56, 0.19);
+  } else if (n === 2) {
+    const padX = Math.max(6, Math.trunc(targetW * 0.08));
+    const padY = Math.max(6, Math.trunc(targetH * 0.05));
+    const gapY = Math.max(4, Math.trunc(targetH * 0.03));
+    const slotH = Math.floor((targetH - 2 * padY - gapY) / 2);
+    const slotW = targetW - 2 * padX;
+    await drawSlot(active[0], padX, padY, slotW, slotH, 0.62, 0.25);
+    await drawSlot(active[1], padX, padY + slotH + gapY, slotW, slotH, 0.62, 0.25);
+  } else if (n === 3) {
+    const padX = Math.max(6, Math.trunc(targetW * 0.05));
+    const padY = Math.max(6, Math.trunc(targetH * 0.05));
+    const gapX = Math.max(4, Math.trunc(targetW * 0.04));
+    const gapY = Math.max(4, Math.trunc(targetH * 0.03));
+    const colW = Math.floor((targetW - 2 * padX - gapX) / 2);
+    const slotH = Math.floor((targetH - 2 * padY - gapY) / 2);
+    const leftY = Math.floor((targetH - slotH) / 2);
+    await drawSlot(active[0], padX, leftY, colW, slotH, 0.60, 0.25);
+    await drawSlot(active[1], padX + colW + gapX, padY, colW, slotH, 0.60, 0.25);
+    await drawSlot(active[2], padX + colW + gapX, padY + slotH + gapY, colW, slotH, 0.60, 0.25);
+  } else if (n === 4) {
+    const padX = Math.max(6, Math.trunc(targetW * 0.05));
+    const padY = Math.max(6, Math.trunc(targetH * 0.05));
+    const gapX = Math.max(4, Math.trunc(targetW * 0.04));
+    const gapY = Math.max(4, Math.trunc(targetH * 0.03));
+    const colW = Math.floor((targetW - 2 * padX - gapX) / 2);
+    const slotH = Math.floor((targetH - 2 * padY - gapY) / 2);
+    await drawSlot(active[0], padX, padY, colW, slotH, 0.62, 0.25);
+    await drawSlot(active[1], padX + colW + gapX, padY, colW, slotH, 0.62, 0.25);
+    await drawSlot(active[2], padX, padY + slotH + gapY, colW, slotH, 0.62, 0.25);
+    await drawSlot(active[3], padX + colW + gapX, padY + slotH + gapY, colW, slotH, 0.62, 0.25);
+  }
+
+  if (batchedOps.length > 0) {
+    drawOpsOnPilImage(tile, batchedOps);
+  }
+  return tile.convert('RGB');
+}
+
 export async function renderTopTinhTile(
   im,
   targetW,

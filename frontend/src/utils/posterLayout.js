@@ -51,6 +51,8 @@ export function getShapeLabel(shape) {
   return LAYOUT_SHAPE_META[normalizeFrameShape(shape)]?.label || 'Dài';
 }
 
+export const DEFAULT_TOP_ZONE_ORDER = ['vip_card', 'top_tinh', 'bag_items', 'effect', 'evo_wheel'];
+
 export function computeInlineTopCols(
   baseN,
   {
@@ -58,13 +60,21 @@ export function computeInlineTopCols(
     activeVip = null,
     activeEffCount = 0,
     activeWheelsCount = 0,
+    activeBagItemsCount = 0,
+    topZoneOrder = DEFAULT_TOP_ZONE_ORDER,
     optShowProfile = true,
     cardWidth = 225,
     blockGapPx = 9,
   } = {}
 ) {
   const n = Math.max(5, Math.min(32, Number(baseN) || 16));
-  const totalItems = activeTop.length + (activeVip ? 1 : 0) + activeEffCount + activeWheelsCount;
+  const hasBagCard = Number(activeBagItemsCount) > 0;
+  const totalItems =
+    activeTop.length +
+    (activeVip ? 1 : 0) +
+    (hasBagCard ? 1 : 0) +
+    activeEffCount +
+    activeWheelsCount;
   if (totalItems === 0 || !optShowProfile) return 0;
 
   const cardW = Math.max(150, Math.min(320, Number(cardWidth) || 225));
@@ -75,23 +85,46 @@ export function computeInlineTopCols(
   const row1Cols = n + 3;
   const innerW = fullCols * cardW;
 
-  const items = [
-    ...activeTop.map((t) => ({
+  const zoneItems = {
+    vip_card: activeVip
+      ? [{ zone: 'vip_card', w: Math.max(24, Math.round(cardH * (283 / 343))) }]
+      : [],
+    top_tinh: activeTop.map((t) => ({
       zone: 'top_tinh',
       w: Math.max(24, Math.round(cardH * (Number(t.aspect) || 0.72))),
     })),
-    ...(activeVip
-      ? [{ zone: 'vip_card', w: Math.max(24, Math.round(cardH * (283 / 343))) }]
-      : []),
-    ...Array.from({ length: activeEffCount }, () => ({
+    bag_items: hasBagCard
+      ? [
+          {
+            zone: 'bag_items',
+            w: Math.max(24, Math.round(cardH * (Number(activeBagItemsCount) <= 2 ? 0.71 : 1.06))),
+          },
+        ]
+      : [],
+    effect: Array.from({ length: activeEffCount }, () => ({
       zone: 'effect',
       w: Math.max(24, Math.round(cardH * 1.68)),
     })),
-    ...Array.from({ length: activeWheelsCount }, () => ({
+    evo_wheel: Array.from({ length: activeWheelsCount }, () => ({
       zone: 'evo_wheel',
       w: cardH,
     })),
-  ];
+  };
+
+  const normalizedOrder = Array.isArray(topZoneOrder) ? topZoneOrder : DEFAULT_TOP_ZONE_ORDER;
+  const seen = new Set();
+  const items = [];
+  for (const zone of normalizedOrder) {
+    if (!zoneItems[zone] || seen.has(zone)) continue;
+    seen.add(zone);
+    items.push(...zoneItems[zone]);
+  }
+  for (const zone of DEFAULT_TOP_ZONE_ORDER) {
+    if (!seen.has(zone) && zoneItems[zone]) {
+      seen.add(zone);
+      items.push(...zoneItems[zone]);
+    }
+  }
 
   let zb = 0;
   let eg = 0;
@@ -106,9 +139,18 @@ export function computeInlineTopCols(
     return kAll;
   }
 
-  if (activeWheelsCount > 0) {
-    const wCols = Math.max(1, Math.ceil((activeWheelsCount * cardH + blockSep) / Math.max(cardW, 1)));
-    return Math.min(Math.max(1, row1Cols - 2), wCols);
+  const inlineKeep = items.filter((it) => ['vip_card', 'bag_items', 'evo_wheel'].includes(it.zone));
+  const topBarZones = items.filter((it) => ['top_tinh', 'effect'].includes(it.zone));
+  if (inlineKeep.length > 0 && topBarZones.length > 0) {
+    let zbInl = 0;
+    for (let i = 1; i < inlineKeep.length; i++) {
+      if (inlineKeep[i].zone !== inlineKeep[i - 1].zone) zbInl++;
+    }
+    const inlW = inlineKeep.reduce((acc, it) => acc + it.w, 0) + zbInl * blockSep;
+    return Math.min(
+      Math.max(1, row1Cols - 2),
+      Math.max(1, Math.ceil((inlW + 2 * blockSep) / Math.max(cardW, 1)))
+    );
   }
   return 0;
 }
@@ -196,6 +238,8 @@ export function generateLayoutCandidates(
     activeVip = null,
     activeEffCount = 0,
     activeWheelsCount = 0,
+    activeBagItemsCount = 0,
+    topZoneOrder = DEFAULT_TOP_ZONE_ORDER,
     cardWidth = 225,
     blockGapPx = 9,
     rowGapPx = 24,
@@ -213,7 +257,12 @@ export function generateLayoutCandidates(
   const shape = normalizeFrameShape(shapeMode);
   const meta = LAYOUT_SHAPE_META[shape];
   const hasTopItems =
-    activeTop.length + (activeVip ? 1 : 0) + activeEffCount + activeWheelsCount > 0;
+    activeTop.length +
+      (activeVip ? 1 : 0) +
+      (Number(activeBagItemsCount) > 0 ? 1 : 0) +
+      activeEffCount +
+      activeWheelsCount >
+    0;
 
   const byKey = new Map();
   const rStart = showProfile ? Math.max(2, minRows) : Math.max(1, minRows);
@@ -226,6 +275,8 @@ export function generateLayoutCandidates(
           activeVip,
           activeEffCount,
           activeWheelsCount,
+          activeBagItemsCount,
+          topZoneOrder,
           optShowProfile: true,
           cardWidth,
           blockGapPx,

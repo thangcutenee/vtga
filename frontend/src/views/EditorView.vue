@@ -4,6 +4,7 @@ import { useRoute, useRouter } from 'vue-router';
 import RenderConfirmModal from '../components/common/RenderConfirmModal.vue';
 import InteractivePosterEditor from '../components/editor/InteractivePosterEditor.vue';
 import LayoutPickerModal from '../components/editor/LayoutPickerModal.vue';
+import BagItemsEditModal from '../components/modals/BagItemsEditModal.vue';
 import ProcessingOrderView from '../components/ProcessingOrderView.vue';
 import { useAccountsStore } from '../stores/accounts.js';
 import { useAuthStore } from '../stores/auth.js';
@@ -116,6 +117,10 @@ const ARROW_NUDGE_MAP = Object.freeze({
 
 // Modals & Accordions
 const layoutModalOpen = ref(false);
+const bagItemsModalOpen = ref(false);
+const openBagItemsModal = () => {
+  bagItemsModalOpen.value = true;
+};
 const exportModalOpen = ref(false);
 const exportResultUrl = ref('');
 const exportResultMeta = ref(null);
@@ -128,7 +133,7 @@ let clockTimer = 0;
 
 // Secondary zone (Top Tỉnh / Evo Wheels / Effects) drag & swap
 const swapState = reactive({ zone: '', id: '', label: '' });
-const dragState = reactive({ zone: '', sourceId: '', overId: '' });
+const dragState = reactive({ zone: '', sourceId: '', overId: '', overZone: '' });
 
 const zoomLevel = computed(() => ZOOM_STEPS[zoomIdx.value] ?? 1);
 const zoomLabel = computed(() => (fitToScreen.value ? 'Gọn' : `${Number(zoomLevel.value.toFixed(2))}x`));
@@ -170,12 +175,13 @@ const previewSignature = computed(() =>
       q: studio.profile.qh_text || '',
     },
     topTinh: studio.activeTopTinh.map((t) => [t.uid, t.image || '', t.badge_type || 'khu_vuc']),
+    topZoneOrder: studio.topZoneOrder,
     vip: studio.activeVipPayload ? [studio.activeVipPayload.image, studio.activeVipPayload.text] : null,
     evoW: studio.activeEvoWheels.map((w) => [w.uid, w.image || '']),
     eff: studio.activeEffects.map((e) => [e.id, e.image || '']),
     tlt: studio.activeUaThich.map((u) => [u.uid, u.image || '']),
     tltHoriz: Boolean(studio.optTltHorizontal),
-    items: studio.activeItemsPayload.map((it) => [it.key || it.image, it.qty]),
+    items: studio.activeItemsPayload.map((it) => [it.id || it.image, it.qty]),
     cfg: [
       studio.cfg.cardWidth,
       studio.cfg.bigSSSLogo,
@@ -469,13 +475,39 @@ const activeWaveSkins = computed(() =>
     .filter((x) => Boolean(x.wave))
 );
 
+const TOP_GROUP_ZONES = new Set(['vip_card', 'top_tinh', 'bag_items', 'effect', 'evo_wheel']);
+
 const hasTopShowcaseGroup = computed(
   () =>
     studio.activeTopTinh.length > 0 ||
     Boolean(studio.activeVipPayload) ||
     studio.activeEvoWheels.length > 0 ||
-    studio.activeEffects.length > 0
+    studio.activeEffects.length > 0 ||
+    studio.activeItemsPayload.length > 0
 );
+
+const orderedActiveTopZones = computed(() => {
+  const order = Array.isArray(studio.topZoneOrder) ? studio.topZoneOrder : [];
+  const rank = new Map(order.map((z, i) => [z, i]));
+  return Array.from(TOP_GROUP_ZONES)
+    .filter((z) => {
+      switch (z) {
+        case 'vip_card':
+          return Boolean(studio.activeVipPayload);
+        case 'top_tinh':
+          return studio.activeTopTinh.length > 0;
+        case 'bag_items':
+          return studio.activeItemsPayload.length > 0;
+        case 'effect':
+          return studio.activeEffects.length > 0;
+        case 'evo_wheel':
+          return studio.activeEvoWheels.length > 0;
+        default:
+          return false;
+      }
+    })
+    .sort((a, b) => (rank.get(a) ?? Number.MAX_SAFE_INTEGER) - (rank.get(b) ?? Number.MAX_SAFE_INTEGER));
+});
 
 const topBadgeOverlayStyle = computed(() => {
   const scalePct = Math.max(30, Math.min(95, Number(studio.cfg.topBadgeScale ?? 60)));
@@ -887,18 +919,33 @@ function clearSwap() {
 }
 
 function handleZoneCardClick(zone, id, label) {
-  if (!swapState.id || swapState.zone !== zone) {
+  if (!swapState.id) {
     swapState.zone = zone;
     swapState.id = id;
     swapState.label = label;
     return;
   }
-  if (swapState.id === id) {
+  if (swapState.zone === zone && swapState.id === id) {
     clearSwap();
     return;
   }
-  studio.swapZoneItems(zone, swapState.id, id);
-  clearSwap();
+  if (
+    TOP_GROUP_ZONES.has(zone) &&
+    TOP_GROUP_ZONES.has(swapState.zone) &&
+    swapState.zone !== zone
+  ) {
+    studio.moveTopZone(swapState.zone, zone);
+    clearSwap();
+    return;
+  }
+  if (swapState.zone === zone) {
+    studio.swapZoneItems(zone, swapState.id, id);
+    clearSwap();
+    return;
+  }
+  swapState.zone = zone;
+  swapState.id = id;
+  swapState.label = label;
 }
 
 function handleRemoveSingleZoneItem(zone, id, label = 'mục') {
@@ -921,6 +968,7 @@ function onZoneDragStart(ev, zone, id) {
   dragState.zone = zone;
   dragState.sourceId = id;
   dragState.overId = '';
+  dragState.overZone = '';
   if (ev.dataTransfer) {
     ev.dataTransfer.effectAllowed = 'move';
     try {
@@ -932,12 +980,28 @@ function onZoneDragStart(ev, zone, id) {
 }
 
 function onZoneDragOver(ev, zone, id) {
-  if (!dragState.sourceId || dragState.zone !== zone || dragState.sourceId === id) return;
-  ev.preventDefault();
-  dragState.overId = id;
+  if (!dragState.sourceId) return;
+  if (dragState.zone === zone) {
+    if (dragState.sourceId === id) return;
+    ev.preventDefault();
+    dragState.overId = id;
+    dragState.overZone = '';
+    return;
+  }
+  if (
+    TOP_GROUP_ZONES.has(dragState.zone) &&
+    TOP_GROUP_ZONES.has(zone)
+  ) {
+    ev.preventDefault();
+    dragState.overId = '';
+    dragState.overZone = zone;
+  }
 }
 
 function onZoneDragLeave(zone, id) {
+  if (dragState.overZone === zone && dragState.zone !== zone) {
+    dragState.overZone = '';
+  }
   if (dragState.zone === zone && dragState.overId === id) dragState.overId = '';
 }
 
@@ -948,8 +1012,20 @@ function onZoneDrop(ev, zone, targetId) {
   dragState.zone = '';
   dragState.sourceId = '';
   dragState.overId = '';
-  if (srcId && targetId && srcZone === zone && srcId !== targetId) {
-    studio.swapZoneItems(zone, srcId, targetId);
+  dragState.overZone = '';
+  if (!srcId) return;
+  if (srcZone === zone) {
+    if (targetId && srcId !== targetId) {
+      studio.swapZoneItems(zone, srcId, targetId);
+      clearSwap();
+    }
+    return;
+  }
+  if (
+    TOP_GROUP_ZONES.has(srcZone) &&
+    TOP_GROUP_ZONES.has(zone)
+  ) {
+    studio.moveTopZone(srcZone, zone);
     clearSwap();
   }
 }
@@ -958,6 +1034,7 @@ function onZoneDragEnd() {
   dragState.zone = '';
   dragState.sourceId = '';
   dragState.overId = '';
+  dragState.overZone = '';
 }
 
 function toggleSelectEvoCard(sk) {
@@ -1758,168 +1835,322 @@ onBeforeUnmount(() => {
       </div>
     </div>
 
-    <!-- PRESERVED SECTION: TOP TỈNH + VIP CARD + EVO WHEELS + KILL EFFECTS -->
-    <div v-if="hasTopShowcaseGroup" class="studio-card p-4 sm:p-5 space-y-3">
+    <!-- PRESERVED SECTION: TOP TỈNH + VIP CARD + BAG ITEMS + EVO WHEELS + KILL EFFECTS -->
+    <div v-if="hasTopShowcaseGroup || studio.hasActiveProfileData" class="studio-card p-4 sm:p-5 space-y-3">
       <div class="row-between flex-wrap gap-2">
         <div class="text-sm font-semibold text-foreground flex flex-wrap items-center gap-x-2 gap-y-1">
           <span>Top Tỉnh ({{ studio.activeTopTinh.length }})</span>
           <span v-if="studio.activeVipPayload">· VIP {{ studio.activeVipPayload.level }}</span>
+          <span>· Túi đồ ({{ studio.activeItemsPayload.length }})</span>
           <span v-if="studio.activeEvoWheels.length">· Tiến Hóa ({{ studio.activeEvoWheels.length }})</span>
           <span v-if="studio.activeEffects.length">· Hiệu Ứng ({{ studio.activeEffects.length }})</span>
           <span v-if="studio.inlineTopCols > 0" class="text-xs text-primary font-medium">
             (Chiếm {{ studio.inlineTopCols }} cột hàng đầu)
           </span>
         </div>
-        <span v-if="swapState.id" class="text-xs text-primary font-medium">
-          Đang chọn {{ swapState.label }} — bấm thẻ cùng nhóm để đổi chỗ
-          <button type="button" class="underline ml-1" @click="clearSwap">Huỷ</button>
-        </span>
+        <div class="flex items-center gap-2">
+          <span v-if="swapState.id" class="text-xs text-primary font-medium">
+            Đang chọn {{ swapState.label }} — bấm thẻ cùng nhóm để đổi vị trí hoặc thẻ nhóm khác để dời cả nhóm
+            <button type="button" class="underline ml-1" @click="clearSwap">Huỷ</button>
+          </span>
+          <button
+            type="button"
+            class="btn-outline-sm !min-h-7 !px-2.5 !text-[11px]"
+            @click="openBagItemsModal"
+          >
+            <i class="fa-solid fa-bag-shopping text-[10px]"></i>
+            <span>{{ studio.activeItemsPayload.length > 0 ? 'Sửa Túi đồ' : '+ Thêm Túi đồ' }}</span>
+          </button>
+        </div>
       </div>
 
       <div class="slot-cards-flex">
-        <!-- Top Tỉnh Cards -->
-        <div
-          v-for="(t, tIdx) in studio.activeTopTinh"
-          :key="t.uid"
-          class="clean-card"
-          :class="{
-            'swap-active': swapState.zone === 'top_tinh' && swapState.id === t.uid,
-            'drag-over': dragState.zone === 'top_tinh' && dragState.overId === t.uid,
-          }"
-          draggable="true"
-          @click="handleZoneCardClick('top_tinh', t.uid, `Top #${tIdx + 1}`)"
-          @dragstart="onZoneDragStart($event, 'top_tinh', t.uid)"
-          @dragover="onZoneDragOver($event, 'top_tinh', t.uid)"
-          @dragleave="onZoneDragLeave('top_tinh', t.uid)"
-          @drop="onZoneDrop($event, 'top_tinh', t.uid)"
-        >
-          <div class="clean-card-thumb">
-            <img class="main-img" :src="toThumb(t.image, 220)" alt="Top Tỉnh" loading="lazy" />
-            <img
-              v-if="getTopBadgeImage(t.badge_type)"
-              class="top-center"
-              :src="getTopBadgeImage(t.badge_type)"
-              :style="topBadgeOverlayStyle"
-              alt="Huy hiệu Top"
-            />
-            <span class="card-pos-num">#{{ tIdx + 1 }}</span>
-            <button
-              type="button"
-              class="card-x-btn"
-              title="Xoá danh hiệu Top này"
-              @click.stop="handleRemoveSingleZoneItem('top_tinh', t.uid, 'danh hiệu Top')"
-            >
-              <i class="fa-solid fa-xmark text-[9px]"></i>
-            </button>
-          </div>
-          <div class="clean-card-footer" @click.stop>
-            <div class="evo-pills-row">
+        <template v-for="zoneKey in orderedActiveTopZones" :key="zoneKey">
+          <!-- VIP Card -->
+          <div
+            v-if="zoneKey === 'vip_card' && studio.activeVipPayload"
+            class="clean-card"
+            :class="{
+              'swap-active': swapState.zone === 'vip_card',
+              'drag-over': dragState.overZone === 'vip_card',
+            }"
+            draggable="true"
+            @click="handleZoneCardClick('vip_card', 'vip', 'Khối VIP')"
+            @dragstart="onZoneDragStart($event, 'vip_card', 'vip')"
+            @dragover="onZoneDragOver($event, 'vip_card', 'vip')"
+            @dragleave="onZoneDragLeave('vip_card', 'vip')"
+            @drop="onZoneDrop($event, 'vip_card', 'vip')"
+            @dragend="onZoneDragEnd"
+          >
+            <div class="clean-card-thumb !aspect-[283/343]">
+              <img class="main-img" :src="studio.activeVipPayload.image" :alt="`VIP ${studio.activeVipPayload.level}`" />
+              <div class="vip-card-text-overlay">{{ studio.activeVipPayload.text }}</div>
+              <span class="card-pos-num">VIP {{ studio.activeVipPayload.level }}</span>
               <button
-                v-for="bp in TOP_BADGE_PILLS"
-                :key="bp.key"
                 type="button"
-                class="evo-mini-btn"
-                :class="{ active: (t.badge_type || 'khu_vuc') === bp.key }"
-                @click.stop="setTopItemBadge(t, bp.key)"
+                class="card-x-btn"
+                title="Xoá thẻ VIP"
+                @click.stop="handleRemoveSingleZoneItem('vip_card', 'vip', 'thẻ VIP')"
               >
-                {{ bp.label }}
+                <i class="fa-solid fa-xmark text-[9px]"></i>
               </button>
             </div>
+            <div class="clean-card-footer" @click.stop>
+              <div class="clean-skin-title">VIP {{ studio.activeVipPayload.level }}</div>
+              <div class="evo-pills-row">
+                <button type="button" class="evo-mini-btn active !px-1.5" @click.stop="handleEditVipQh">
+                  Sửa QH
+                </button>
+              </div>
+            </div>
           </div>
-        </div>
 
-        <!-- VIP Card -->
-        <div v-if="studio.activeVipPayload" class="clean-card !cursor-default">
-          <div class="clean-card-thumb !aspect-[283/343]">
-            <img class="main-img" :src="studio.activeVipPayload.image" :alt="`VIP ${studio.activeVipPayload.level}`" />
-            <div class="vip-card-text-overlay">{{ studio.activeVipPayload.text }}</div>
-            <span class="card-pos-num">VIP {{ studio.activeVipPayload.level }}</span>
-            <button
-              type="button"
-              class="card-x-btn"
-              title="Xoá thẻ VIP"
-              @click.stop="handleRemoveSingleZoneItem('vip_card', 'vip', 'thẻ VIP')"
-            >
-              <i class="fa-solid fa-xmark text-[9px]"></i>
-            </button>
-          </div>
-          <div class="clean-card-footer" @click.stop>
-            <div class="clean-skin-title">VIP {{ studio.activeVipPayload.level }}</div>
-            <div class="evo-pills-row">
-              <button type="button" class="evo-mini-btn active !px-1.5" @click.stop="handleEditVipQh">
-                Sửa QH
+          <!-- Top Tỉnh Cards -->
+          <div
+            v-else-if="zoneKey === 'top_tinh'"
+            v-for="(t, tIdx) in studio.activeTopTinh"
+            :key="t.uid"
+            class="clean-card"
+            :class="{
+              'swap-active': swapState.zone === 'top_tinh' && swapState.id === t.uid,
+              'drag-over': (dragState.zone === 'top_tinh' && dragState.overId === t.uid) || (dragState.zone !== 'top_tinh' && dragState.overZone === 'top_tinh'),
+            }"
+            draggable="true"
+            @click="handleZoneCardClick('top_tinh', t.uid, `Top #${tIdx + 1}`)"
+            @dragstart="onZoneDragStart($event, 'top_tinh', t.uid)"
+            @dragover="onZoneDragOver($event, 'top_tinh', t.uid)"
+            @dragleave="onZoneDragLeave('top_tinh', t.uid)"
+            @drop="onZoneDrop($event, 'top_tinh', t.uid)"
+            @dragend="onZoneDragEnd"
+          >
+            <div class="clean-card-thumb">
+              <img class="main-img" :src="toThumb(t.image, 220)" alt="Top Tỉnh" loading="lazy" />
+              <img
+                v-if="getTopBadgeImage(t.badge_type)"
+                class="top-center"
+                :src="getTopBadgeImage(t.badge_type)"
+                :style="topBadgeOverlayStyle"
+                alt="Huy hiệu Top"
+              />
+              <span class="card-pos-num">#{{ tIdx + 1 }}</span>
+              <button
+                type="button"
+                class="card-x-btn"
+                title="Xoá danh hiệu Top này"
+                @click.stop="handleRemoveSingleZoneItem('top_tinh', t.uid, 'danh hiệu Top')"
+              >
+                <i class="fa-solid fa-xmark text-[9px]"></i>
               </button>
             </div>
-          </div>
-        </div>
-
-        <!-- Evo Wheels -->
-        <div
-          v-for="(w, wIdx) in studio.activeEvoWheels"
-          :key="w.uid"
-          class="clean-card"
-          :class="{
-            'swap-active': swapState.zone === 'evo_wheel' && swapState.id === w.uid,
-            'drag-over': dragState.zone === 'evo_wheel' && dragState.overId === w.uid,
-          }"
-          draggable="true"
-          @click="handleZoneCardClick('evo_wheel', w.uid, `Vòng Tiến Hóa #${wIdx + 1}`)"
-          @dragstart="onZoneDragStart($event, 'evo_wheel', w.uid)"
-          @dragover="onZoneDragOver($event, 'evo_wheel', w.uid)"
-          @dragleave="onZoneDragLeave('evo_wheel', w.uid)"
-          @drop="onZoneDrop($event, 'evo_wheel', w.uid)"
-        >
-          <div class="clean-card-thumb !aspect-square">
-            <img class="main-img" :src="toThumb(w.image, 220)" alt="Vòng Tiến Hóa" loading="lazy" />
-            <span class="card-pos-num">EVO #{{ wIdx + 1 }}</span>
-            <button
-              type="button"
-              class="card-x-btn"
-              title="Xoá vòng tiến hóa"
-              @click.stop="handleRemoveSingleZoneItem('evo_wheel', w.uid, 'vòng tiến hóa')"
-            >
-              <i class="fa-solid fa-xmark text-[9px]"></i>
-            </button>
-          </div>
-          <div class="clean-card-footer">
-            <div class="clean-skin-title" :title="w.label || 'Vòng Tiến Hóa'">
-              {{ w.label || 'Vòng Tiến Hóa' }}
+            <div class="clean-card-footer" @click.stop>
+              <div class="evo-pills-row">
+                <button
+                  v-for="bp in TOP_BADGE_PILLS"
+                  :key="bp.key"
+                  type="button"
+                  class="evo-mini-btn"
+                  :class="{ active: (t.badge_type || 'khu_vuc') === bp.key }"
+                  @click.stop="setTopItemBadge(t, bp.key)"
+                >
+                  {{ bp.label }}
+                </button>
+              </div>
             </div>
           </div>
-        </div>
 
-        <!-- Kill Effects -->
-        <div
-          v-for="(ef, eIdx) in studio.activeEffects"
-          :key="ef.id"
-          class="clean-card"
-          :class="{
-            'swap-active': swapState.zone === 'effect' && swapState.id === ef.id,
-            'drag-over': dragState.zone === 'effect' && dragState.overId === ef.id,
-          }"
-          draggable="true"
-          @click="handleZoneCardClick('effect', ef.id, ef.name || `Hiệu ứng #${eIdx + 1}`)"
-          @dragstart="onZoneDragStart($event, 'effect', ef.id)"
-          @dragover="onZoneDragOver($event, 'effect', ef.id)"
-          @dragleave="onZoneDragLeave('effect', ef.id)"
-          @drop="onZoneDrop($event, 'effect', ef.id)"
-        >
-          <div class="clean-card-thumb !aspect-[16/10]">
-            <img class="main-img" :src="toThumb(ef.image, 220)" :alt="ef.name" loading="lazy" />
-            <span class="card-pos-num">#{{ eIdx + 1 }}</span>
-            <button
-              type="button"
-              class="card-x-btn"
-              title="Bỏ hiệu ứng hạ"
-              @click.stop="handleRemoveSingleZoneItem('effect', ef.id, ef.name || 'hiệu ứng hạ')"
-            >
-              <i class="fa-solid fa-xmark text-[9px]"></i>
-            </button>
+          <!-- Bag Items Card -->
+          <div
+            v-else-if="zoneKey === 'bag_items' && studio.activeItemsPayload.length > 0"
+            class="clean-card"
+            :class="{
+              'swap-active': swapState.zone === 'bag_items',
+              'drag-over': dragState.overZone === 'bag_items',
+            }"
+            draggable="true"
+            @click="handleZoneCardClick('bag_items', 'bag', 'Thẻ Túi đồ')"
+            @dragstart="onZoneDragStart($event, 'bag_items', 'bag')"
+            @dragover="onZoneDragOver($event, 'bag_items', 'bag')"
+            @dragleave="onZoneDragLeave('bag_items', 'bag')"
+            @drop="onZoneDrop($event, 'bag_items', 'bag')"
+            @dragend="onZoneDragEnd"
+          >
+            <div class="clean-card-thumb !aspect-square">
+              <div
+                class="w-full h-full"
+                style="background: linear-gradient(90deg, #5cffff, #ff9cfa); padding: 2px;"
+              >
+                <div class="bg-[#535386] w-full h-full rounded-[6px] p-1.5 flex items-center justify-center">
+                  <!-- 1 món -->
+                  <div
+                    v-if="studio.activeItemsPayload.length === 1"
+                    class="w-full flex flex-col items-center justify-center gap-1"
+                  >
+                    <img
+                      :src="toThumb(studio.activeItemsPayload[0]?.image, 120)"
+                      :alt="studio.activeItemsPayload[0]?.name || 'Túi đồ'"
+                      class="max-h-[60%] max-w-full object-contain"
+                      loading="lazy"
+                    />
+                    <span class="text-white text-[10px] font-bold">{{ studio.activeItemsPayload[0]?.quantity }}</span>
+                  </div>
+                  <!-- 2 món -->
+                  <div
+                    v-else-if="studio.activeItemsPayload.length === 2"
+                    class="w-full h-full flex flex-col items-center justify-center gap-1"
+                  >
+                    <div
+                      v-for="(it, iIdx) in studio.activeItemsPayload"
+                      :key="iIdx"
+                      class="flex-1 w-full flex items-center justify-center gap-1"
+                    >
+                      <img
+                        :src="toThumb(it.image, 100)"
+                        :alt="it.name || 'Túi đồ'"
+                        class="max-h-full max-w-[60%] object-contain"
+                        loading="lazy"
+                      />
+                      <span class="text-white text-[10px] font-bold">{{ it.quantity }}</span>
+                    </div>
+                  </div>
+                  <!-- 3 món -->
+                  <div
+                    v-else-if="studio.activeItemsPayload.length === 3"
+                    class="w-full h-full flex items-center justify-center gap-1"
+                  >
+                    <div class="flex-1 h-full flex items-center justify-center">
+                      <img
+                        :src="toThumb(studio.activeItemsPayload[0]?.image, 100)"
+                        :alt="studio.activeItemsPayload[0]?.name || 'Túi đồ'"
+                        class="max-h-[80%] max-w-full object-contain"
+                        loading="lazy"
+                      />
+                    </div>
+                    <div class="flex-1 h-full flex flex-col items-center justify-center gap-1">
+                      <div
+                        v-for="(it, iIdx) in studio.activeItemsPayload.slice(1)"
+                        :key="iIdx + 1"
+                        class="flex-1 w-full flex items-center justify-center gap-1"
+                      >
+                        <img
+                          :src="toThumb(it.image, 80)"
+                          :alt="it.name || 'Túi đồ'"
+                          class="max-h-full max-w-[60%] object-contain"
+                          loading="lazy"
+                        />
+                        <span class="text-white text-[10px] font-bold">{{ it.quantity }}</span>
+                      </div>
+                    </div>
+                  </div>
+                  <!-- 4 món (hoặc nhiều hơn) -->
+                  <div v-else class="w-full h-full grid grid-cols-2 grid-rows-2 gap-1">
+                    <div
+                      v-for="(it, iIdx) in studio.activeItemsPayload.slice(0, 4)"
+                      :key="iIdx"
+                      class="flex items-center justify-center gap-1 min-w-0"
+                    >
+                      <img
+                        :src="toThumb(it.image, 80)"
+                        :alt="it.name || 'Túi đồ'"
+                        class="max-h-full max-w-[60%] object-contain"
+                        loading="lazy"
+                      />
+                      <span class="text-white text-[10px] font-bold">{{ it.quantity }}</span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+              <span class="card-pos-num">Túi ({{ studio.activeItemsPayload.length }})</span>
+              <button
+                type="button"
+                class="card-x-btn"
+                title="Xoá thẻ Túi đồ"
+                @click.stop="handleRemoveSingleZoneItem('bag_items', 'bag', 'thẻ Túi đồ')"
+              >
+                <i class="fa-solid fa-xmark text-[9px]"></i>
+              </button>
+            </div>
+            <div class="clean-card-footer" @click.stop>
+              <div class="clean-skin-title">Túi đồ</div>
+              <div class="evo-pills-row">
+                <button type="button" class="evo-mini-btn active !px-1.5" @click.stop="openBagItemsModal">
+                  Sửa / Sắp xếp
+                </button>
+              </div>
+            </div>
           </div>
-          <div class="clean-card-footer">
-            <div class="clean-skin-title" :title="ef.name">{{ ef.name }}</div>
+
+          <!-- Evo Wheels -->
+          <div
+            v-else-if="zoneKey === 'evo_wheel'"
+            v-for="(w, wIdx) in studio.activeEvoWheels"
+            :key="w.uid"
+            class="clean-card"
+            :class="{
+              'swap-active': swapState.zone === 'evo_wheel' && swapState.id === w.uid,
+              'drag-over': (dragState.zone === 'evo_wheel' && dragState.overId === w.uid) || (dragState.zone !== 'evo_wheel' && dragState.overZone === 'evo_wheel'),
+            }"
+            draggable="true"
+            @click="handleZoneCardClick('evo_wheel', w.uid, `Vòng Tiến Hóa #${wIdx + 1}`)"
+            @dragstart="onZoneDragStart($event, 'evo_wheel', w.uid)"
+            @dragover="onZoneDragOver($event, 'evo_wheel', w.uid)"
+            @dragleave="onZoneDragLeave('evo_wheel', w.uid)"
+            @drop="onZoneDrop($event, 'evo_wheel', w.uid)"
+            @dragend="onZoneDragEnd"
+          >
+            <div class="clean-card-thumb !aspect-square">
+              <img class="main-img" :src="toThumb(w.image, 220)" alt="Vòng Tiến Hóa" loading="lazy" />
+              <span class="card-pos-num">EVO #{{ wIdx + 1 }}</span>
+              <button
+                type="button"
+                class="card-x-btn"
+                title="Xoá vòng tiến hóa"
+                @click.stop="handleRemoveSingleZoneItem('evo_wheel', w.uid, 'vòng tiến hóa')"
+              >
+                <i class="fa-solid fa-xmark text-[9px]"></i>
+              </button>
+            </div>
+            <div class="clean-card-footer">
+              <div class="clean-skin-title" :title="w.label || 'Vòng Tiến Hóa'">
+                {{ w.label || 'Vòng Tiến Hóa' }}
+              </div>
+            </div>
           </div>
-        </div>
+
+          <!-- Kill Effects -->
+          <div
+            v-else-if="zoneKey === 'effect'"
+            v-for="(ef, eIdx) in studio.activeEffects"
+            :key="ef.id"
+            class="clean-card"
+            :class="{
+              'swap-active': swapState.zone === 'effect' && swapState.id === ef.id,
+              'drag-over': (dragState.zone === 'effect' && dragState.overId === ef.id) || (dragState.zone !== 'effect' && dragState.overZone === 'effect'),
+            }"
+            draggable="true"
+            @click="handleZoneCardClick('effect', ef.id, ef.name || `Hiệu ứng #${eIdx + 1}`)"
+            @dragstart="onZoneDragStart($event, 'effect', ef.id)"
+            @dragover="onZoneDragOver($event, 'effect', ef.id)"
+            @dragleave="onZoneDragLeave('effect', ef.id)"
+            @drop="onZoneDrop($event, 'effect', ef.id)"
+            @dragend="onZoneDragEnd"
+          >
+            <div class="clean-card-thumb !aspect-[16/10]">
+              <img class="main-img" :src="toThumb(ef.image, 220)" :alt="ef.name" loading="lazy" />
+              <span class="card-pos-num">#{{ eIdx + 1 }}</span>
+              <button
+                type="button"
+                class="card-x-btn"
+                title="Bỏ hiệu ứng hạ"
+                @click.stop="handleRemoveSingleZoneItem('effect', ef.id, ef.name || 'hiệu ứng hạ')"
+              >
+                <i class="fa-solid fa-xmark text-[9px]"></i>
+              </button>
+            </div>
+            <div class="clean-card-footer">
+              <div class="clean-skin-title" :title="ef.name">{{ ef.name }}</div>
+            </div>
+          </div>
+        </template>
       </div>
     </div>
 
@@ -2183,6 +2414,11 @@ onBeforeUnmount(() => {
       @close="exportModalOpen = false"
       @confirm="handleConfirmExport"
       @clone-new="handleCloneAsNewOrder"
+    />
+
+    <BagItemsEditModal
+      :open="bagItemsModalOpen"
+      @close="bagItemsModalOpen = false"
     />
     </template>
   </section>

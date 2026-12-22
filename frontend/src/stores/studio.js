@@ -141,6 +141,49 @@ export const useStudioStore = defineStore('studio', () => {
     gts_hong: false,
   });
 
+  const DEFAULT_TOP_ZONE_ORDER = ['vip_card', 'top_tinh', 'bag_items', 'effect', 'evo_wheel'];
+  const DEFAULT_BAG_ITEM_ORDER = ['the_doi_ten', 'da_quy', 'gts_xanh', 'gts_hong'];
+  const topZoneOrder = ref([...DEFAULT_TOP_ZONE_ORDER]);
+  const bagItemOrder = ref([...DEFAULT_BAG_ITEM_ORDER]);
+
+  function normalizeTopZoneOrder(raw) {
+    const valid = new Set(DEFAULT_TOP_ZONE_ORDER);
+    const seen = new Set();
+    const out = [];
+    if (Array.isArray(raw)) {
+      for (const z of raw) {
+        const k = String(z || '').trim();
+        if (valid.has(k) && !seen.has(k)) {
+          seen.add(k);
+          out.push(k);
+        }
+      }
+    }
+    for (const z of DEFAULT_TOP_ZONE_ORDER) {
+      if (!seen.has(z)) out.push(z);
+    }
+    return out;
+  }
+
+  function normalizeBagItemOrder(raw) {
+    const valid = new Set(DEFAULT_BAG_ITEM_ORDER);
+    const seen = new Set();
+    const out = [];
+    if (Array.isArray(raw)) {
+      for (const k of raw) {
+        const s = String(k || '').trim();
+        if (valid.has(s) && !seen.has(s)) {
+          seen.add(s);
+          out.push(s);
+        }
+      }
+    }
+    for (const k of DEFAULT_BAG_ITEM_ORDER) {
+      if (!seen.has(k)) out.push(k);
+    }
+    return out;
+  }
+
   // Layout controls
   const layoutMode = ref('limit'); // 'limit' | 'formula'
   const targetLimit = ref('');
@@ -398,18 +441,18 @@ export const useStudioStore = defineStore('studio', () => {
 
   const activeItemsPayload = computed(() => {
     if (!optShowItems.value) return [];
+    const itemMap = {
+      the_doi_ten: { id: 'the_doi_ten', name: 'Thẻ Đổi Tên', image: '/data/items/the_doi_ten.png', qty: Number(theDoiTenQty.value) },
+      da_quy: { id: 'da_quy', name: 'Đá Quý', image: '/data/items/da_quy.png', qty: Number(daQuyQty.value) },
+      gts_xanh: { id: 'gts_xanh', name: 'Giấy Tuyệt Sắc Xanh', image: '/data/items/gts_xanh.png', qty: Number(gtsXanhQty.value) },
+      gts_hong: { id: 'gts_hong', name: 'Giấy Tuyệt Sắc Hồng', image: '/data/items/gts_hong.png', qty: Number(gtsHongQty.value) },
+    };
     const list = [];
-    if (itemVis.da_quy !== false && Number(daQuyQty.value) > 0) {
-      list.push({ id: 'da_quy', name: 'Đá Quý', image: '/data/items/da_quy.png', qty: Number(daQuyQty.value) });
-    }
-    if (itemVis.the_doi_ten !== false && Number(theDoiTenQty.value) > 0) {
-      list.push({ id: 'the_doi_ten', name: 'Thẻ Đổi Tên', image: '/data/items/the_doi_ten.png', qty: Number(theDoiTenQty.value) });
-    }
-    if (itemVis.gts_xanh !== false && Number(gtsXanhQty.value) > 0) {
-      list.push({ id: 'gts_xanh', name: 'Giấy Tuyệt Sắc Xanh', image: '/data/items/gts_xanh.png', qty: Number(gtsXanhQty.value) });
-    }
-    if (itemVis.gts_hong !== false && Number(gtsHongQty.value) > 0) {
-      list.push({ id: 'gts_hong', name: 'Giấy Tuyệt Sắc Hồng', image: '/data/items/gts_hong.png', qty: Number(gtsHongQty.value) });
+    for (const key of normalizeBagItemOrder(bagItemOrder.value)) {
+      const item = itemMap[key];
+      if (itemVis[key] !== false && item && item.qty > 0) {
+        list.push(item);
+      }
     }
     return list;
   });
@@ -425,6 +468,8 @@ export const useStudioStore = defineStore('studio', () => {
       activeVipPayload.value ? [activeVipPayload.value.image || '', activeVipPayload.value.text || ''] : null,
       activeEffects.value.map((e) => [e.id, e.image || '']),
       activeEvoWheels.value.map((w) => [w.uid, w.image || '']),
+      activeItemsPayload.value.map((it) => [it.id, it.qty]),
+      [...topZoneOrder.value],
       Number(cfg.cardWidth) || 225,
       Number(cfg.blockGapPx ?? 9),
     ])
@@ -451,6 +496,8 @@ export const useStudioStore = defineStore('studio', () => {
       activeVip: activeVipPayload.value,
       activeEffCount: activeEffects.value.length,
       activeWheelsCount: activeEvoWheels.value.length,
+      activeBagItemsCount: activeItemsPayload.value.length,
+      topZoneOrder: topZoneOrder.value,
       optShowProfile: hasActiveProfileData.value,
       cardWidth: cfg.cardWidth,
       blockGapPx: cfg.blockGapPx,
@@ -463,6 +510,8 @@ export const useStudioStore = defineStore('studio', () => {
     activeVip: activeVipPayload.value,
     activeEffCount: activeEffects.value.length,
     activeWheelsCount: activeEvoWheels.value.length,
+    activeBagItemsCount: activeItemsPayload.value.length,
+    topZoneOrder: topZoneOrder.value,
     cardWidth: cfg.cardWidth,
     blockGapPx: cfg.blockGapPx,
     rowGapPx: cfg.rowGapPx,
@@ -725,6 +774,14 @@ export const useStudioStore = defineStore('studio', () => {
       vipQh: vipQh.value,
       baseN: baseN.value,
       frameShape: frameShape.value,
+      topZoneOrder: [...topZoneOrder.value],
+      bagItemOrder: [...bagItemOrder.value],
+      optShowItems: optShowItems.value,
+      daQuyQty: daQuyQty.value,
+      theDoiTenQty: theDoiTenQty.value,
+      gtsXanhQty: gtsXanhQty.value,
+      gtsHongQty: gtsHongQty.value,
+      itemVis: { ...itemVis },
     });
   }
 
@@ -751,6 +808,30 @@ export const useStudioStore = defineStore('studio', () => {
     }
     if (snap.frameShape) {
       frameShape.value = normalizeFrameShape(snap.frameShape);
+    }
+    if (Array.isArray(snap.topZoneOrder)) {
+      topZoneOrder.value = normalizeTopZoneOrder(snap.topZoneOrder);
+    }
+    if (Array.isArray(snap.bagItemOrder)) {
+      bagItemOrder.value = normalizeBagItemOrder(snap.bagItemOrder);
+    }
+    if (snap.optShowItems !== undefined) {
+      optShowItems.value = Boolean(snap.optShowItems);
+    }
+    if (snap.daQuyQty !== undefined) {
+      daQuyQty.value = snap.daQuyQty;
+    }
+    if (snap.theDoiTenQty !== undefined) {
+      theDoiTenQty.value = snap.theDoiTenQty;
+    }
+    if (snap.gtsXanhQty !== undefined) {
+      gtsXanhQty.value = snap.gtsXanhQty;
+    }
+    if (snap.gtsHongQty !== undefined) {
+      gtsHongQty.value = snap.gtsHongQty;
+    }
+    if (snap.itemVis && typeof snap.itemVis === 'object') {
+      itemVis = { ...snap.itemVis };
     }
   }
 
@@ -1177,6 +1258,8 @@ export const useStudioStore = defineStore('studio', () => {
     itemVis.the_doi_ten = true;
     itemVis.gts_xanh = false;
     itemVis.gts_hong = false;
+    topZoneOrder.value = [...DEFAULT_TOP_ZONE_ORDER];
+    bagItemOrder.value = [...DEFAULT_BAG_ITEM_ORDER];
 
     optVipCard.value = false;
     vipQh.value = '';
@@ -2190,8 +2273,38 @@ export const useStudioStore = defineStore('studio', () => {
     } else if (zone === 'vip_card') {
       optVipCard.value = false;
       return fitLastRowKeepingCurrentForm({ pushUndo: false, notify: false });
+    } else if (zone === 'bag_items') {
+      optShowItems.value = false;
+      return fitLastRowKeepingCurrentForm({ pushUndo: false, notify: false });
     }
     return { action: 'none', delta: 0, before: activeSkins.value.length, after: activeSkins.value.length };
+  }
+
+  function moveTopZone(srcZone, targetZone) {
+    if (!srcZone || !targetZone || srcZone === targetZone) return;
+    const cur = normalizeTopZoneOrder(topZoneOrder.value);
+    const fromIdx = cur.indexOf(srcZone);
+    const toIdx = cur.indexOf(targetZone);
+    if (fromIdx === -1 || toIdx === -1) return;
+    pushUndoSnapshot();
+    const [moved] = cur.splice(fromIdx, 1);
+    cur.splice(toIdx, 0, moved);
+    topZoneOrder.value = cur;
+  }
+
+  function setBagItemOrder(nextOrder) {
+    bagItemOrder.value = normalizeBagItemOrder(nextOrder);
+  }
+
+  function moveBagItem(srcKey, targetKey) {
+    if (!srcKey || !targetKey || srcKey === targetKey) return;
+    const cur = normalizeBagItemOrder(bagItemOrder.value);
+    const fromIdx = cur.indexOf(srcKey);
+    const toIdx = cur.indexOf(targetKey);
+    if (fromIdx === -1 || toIdx === -1) return;
+    const [moved] = cur.splice(fromIdx, 1);
+    cur.splice(toIdx, 0, moved);
+    bagItemOrder.value = cur;
   }
 
   function replaceActiveSkinsInPlace(nextActiveList) {
@@ -2575,6 +2688,8 @@ export const useStudioStore = defineStore('studio', () => {
       gts_hong_qty: Number(gtsHongQty.value) || 0,
       opt_show_items: optShowItems.value !== false,
       item_vis: { ...itemVis },
+      top_zone_order: [...topZoneOrder.value],
+      bag_item_order: [...bagItemOrder.value],
       selected_effect_ids: [...selectedEffectIds.value],
       profile: {
         ...profile,
@@ -2674,6 +2789,8 @@ export const useStudioStore = defineStore('studio', () => {
       : [];
     syncActiveSessionSkinsFromCatalog();
 
+    topZoneOrder.value = normalizeTopZoneOrder(st.top_zone_order);
+    bagItemOrder.value = normalizeBagItemOrder(st.bag_item_order);
     topTinh.value = Array.isArray(st.top_tinh)
       ? st.top_tinh.map((t) => ({ ...t, uid: t.uid || makeLocalUid('top') }))
       : [];
@@ -2793,6 +2910,7 @@ export const useStudioStore = defineStore('studio', () => {
       evo_wheels: activeEvoWheels.value,
       ua_thich: activeUaThich.value,
       items: activeItemsPayload.value,
+      top_zone_order: [...topZoneOrder.value],
     };
 
     if (includeFullState) {
@@ -3117,6 +3235,11 @@ export const useStudioStore = defineStore('studio', () => {
     topTinh,
     evoWheels,
     uaThich,
+    topZoneOrder,
+    bagItemOrder,
+    moveTopZone,
+    setBagItemOrder,
+    moveBagItem,
     selectedEffectIds,
     missingEffects,
     newlyUnmatched,

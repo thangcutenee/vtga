@@ -33,6 +33,7 @@ import {
   makeHorizontalGradientRow,
   openLocalAsset,
   renderAvatarBox,
+  renderBagItemsTile,
   renderInfoBox,
   renderTopTinhTile,
   renderVipTile,
@@ -84,12 +85,52 @@ function fitCoverFast(im, targetW, targetH) {
   return resized.crop([left, top, left + tw, top + th]);
 }
 
-export async function collectTopItems(topTinhList, effectsList, evoWheelsList = null, vipCard = null) {
-  const combined = [];
+export const DEFAULT_TOP_ZONE_ORDER = Object.freeze([
+  'vip_card',
+  'top_tinh',
+  'bag_items',
+  'effect',
+  'evo_wheel',
+]);
+
+export function normalizeTopZoneOrder(rawOrder) {
+  const valid = new Set(DEFAULT_TOP_ZONE_ORDER);
+  const seen = new Set();
+  const out = [];
+  if (Array.isArray(rawOrder)) {
+    for (const z of rawOrder) {
+      const key = String(z || '').trim();
+      if (valid.has(key) && !seen.has(key)) {
+        seen.add(key);
+        out.push(key);
+      }
+    }
+  }
+  for (const z of DEFAULT_TOP_ZONE_ORDER) {
+    if (!seen.has(z)) out.push(z);
+  }
+  return out;
+}
+
+export async function collectTopItems(
+  topTinhList,
+  effectsList,
+  evoWheelsList = null,
+  vipCard = null,
+  bagItemsList = [],
+  topZoneOrder = DEFAULT_TOP_ZONE_ORDER
+) {
+  const byZone = {
+    top_tinh: [],
+    vip_card: [],
+    bag_items: [],
+    effect: [],
+    evo_wheel: [],
+  };
   for (const t of topTinhList || []) {
     const im = await openLocalAsset(t.image);
     if (im) {
-      combined.push({
+      byZone.top_tinh.push({
         im,
         url: t.image,
         aspect: im.width / Math.max(im.height, 1),
@@ -101,7 +142,7 @@ export async function collectTopItems(topTinhList, effectsList, evoWheelsList = 
   if (vipCard && vipCard.image) {
     const vim = await openLocalAsset(vipCard.image);
     if (vim) {
-      combined.push({
+      byZone.vip_card.push({
         im: vim,
         url: vipCard.image,
         aspect: vim.width / Math.max(vim.height, 1),
@@ -110,10 +151,20 @@ export async function collectTopItems(topTinhList, effectsList, evoWheelsList = 
       });
     }
   }
+  const validBag = (bagItemsList || [])
+    .filter((it) => it && it.image && !['', '0'].includes(String(it.qty ?? '').trim()))
+    .slice(0, 4);
+  if (validBag.length > 0) {
+    byZone.bag_items.push({
+      zone: 'bag_items',
+      items: validBag,
+      aspect: validBag.length <= 2 ? 0.71 : 1.06,
+    });
+  }
   for (const e of effectsList || []) {
     const im = await openLocalAsset(e.image);
     if (im) {
-      combined.push({
+      byZone.effect.push({
         im,
         url: e.image,
         aspect: im.width / Math.max(im.height, 1),
@@ -124,13 +175,17 @@ export async function collectTopItems(topTinhList, effectsList, evoWheelsList = 
   for (const w of evoWheelsList || []) {
     const im = await openLocalAsset(w.image);
     if (im) {
-      combined.push({
+      byZone.evo_wheel.push({
         im,
         url: w.image,
         aspect: 1.0,
         zone: 'evo_wheel',
       });
     }
+  }
+  const combined = [];
+  for (const z of normalizeTopZoneOrder(topZoneOrder)) {
+    combined.push(...byZone[z]);
   }
   return combined;
 }
@@ -144,8 +199,8 @@ function countZoneBreaks(itemsList) {
 }
 
 export function planTopPlacement(combined, evoWheelsList, innerW, cardW, cardH, blockSep, row1Cols, showProfile) {
-  const topEff = combined.filter((x) => ['top_tinh', 'vip_card', 'effect'].includes(x.zone));
-  const wheels = combined.filter((x) => x.zone === 'evo_wheel');
+  const inlineKeep = combined.filter((x) => ['vip_card', 'bag_items', 'evo_wheel'].includes(x.zone));
+  const topBarZones = combined.filter((x) => ['top_tinh', 'effect'].includes(x.zone));
   const effGap = 6;
 
   const countEffGaps = (lst) => {
@@ -170,8 +225,8 @@ export function planTopPlacement(combined, evoWheelsList, innerW, cardW, cardH, 
     return [true, inlineKAll, combined.map((it, i) => [it, natWidthsAll[i]]), []];
   }
 
-  const useTopEff = showProfile && wheels.length > 0 && topEff.length > 0;
-  const topBarsInput = useTopEff ? topEff : combined;
+  const useSplitOverflow = showProfile && inlineKeep.length > 0 && topBarZones.length > 0;
+  const topBarsInput = useSplitOverflow ? topBarZones : combined;
   const renderedRows = [];
   if (topBarsInput.length > 0) {
     const zbTe = countZoneBreaks(topBarsInput);
@@ -216,10 +271,17 @@ export function planTopPlacement(combined, evoWheelsList, innerW, cardW, cardH, 
     }
   }
 
-  if (useTopEff) {
-    const wNat = wheels.length * cardH;
-    const wCols = Math.min(max1(row1Cols - 2), max1(Math.ceil((wNat + blockSep) / Math.max(cardW, 1))));
-    return [true, wCols, wheels.map((wIt) => [wIt, cardH]), renderedRows];
+  if (useSplitOverflow) {
+    const zbInl = countZoneBreaks(inlineKeep);
+    const inlWidths = inlineKeep.map((it) =>
+      it.zone === 'evo_wheel' ? cardH : Math.max(24, Math.trunc(pyRound(cardH * it.aspect)))
+    );
+    const inlNatW = inlWidths.reduce((a, b) => a + b, 0) + zbInl * blockSep;
+    const inlCols = Math.min(
+      max1(row1Cols - 2),
+      max1(Math.ceil((inlNatW + 2 * blockSep) / Math.max(cardW, 1)))
+    );
+    return [true, inlCols, inlineKeep.map((it, i) => [it, inlWidths[i]]), renderedRows];
   }
   return [false, 0, [], renderedRows];
 }
@@ -317,7 +379,14 @@ export async function renderPoster(payload) {
   const pad = outerW + outerMarginPx + rowBorderW;
   const innerW = fullCols * cardW;
 
-  const combinedTop = await collectTopItems(topTinh, effects, evoWheels, vipCard);
+  const combinedTop = await collectTopItems(
+    topTinh,
+    effects,
+    evoWheels,
+    vipCard,
+    items,
+    payload.top_zone_order
+  );
   const [isInlineTop, inlineTopCols, inlineTopItems, topBars] = planTopPlacement(
     combinedTop,
     evoWheels,
@@ -619,6 +688,8 @@ export async function renderPoster(payload) {
         );
       } else if (ztype === 'vip_card') {
         tile = renderVipTile(itemInfo.im, wPx, targetH, itemInfo.text || '');
+      } else if (ztype === 'bag_items') {
+        tile = await renderBagItemsTile(itemInfo.items, wPx, targetH);
       } else if (ztype === 'evo_wheel') {
         tile = fitCover(itemInfo.im, wPx, targetH);
       } else {
@@ -627,7 +698,7 @@ export async function renderPoster(payload) {
         );
       }
       pasteTile(tile, [cxT, yTop]);
-      if (zoneSpans.length > 0 && zoneSpans[zoneSpans.length - 1][0] === ztype && !['effect', 'vip_card'].includes(ztype)) {
+      if (zoneSpans.length > 0 && zoneSpans[zoneSpans.length - 1][0] === ztype && !['effect', 'vip_card', 'bag_items'].includes(ztype)) {
         zoneSpans[zoneSpans.length - 1][2] = cxT + wPx;
       } else {
         zoneSpans.push([ztype, cxT, cxT + wPx]);
@@ -636,7 +707,7 @@ export async function renderPoster(payload) {
       prevZ = ztype;
     }
     for (const [ztype, zx1, zx2] of zoneSpans) {
-      if (['top_tinh', 'evo_wheel', 'vip_card'].includes(ztype)) {
+      if (['top_tinh', 'evo_wheel', 'vip_card', 'bag_items'].includes(ztype)) {
         markRowFrame(zx1, yTop, zx2, yTop + targetH);
       }
     }
@@ -703,11 +774,11 @@ export async function renderPoster(payload) {
       if (r1Skins.length > 0) {
         r1SxStart = Math.max(inlineEndX, pad + innerW - r1Skins.length * cardW);
         const lastZone = inlineTopItems[inlineTopItems.length - 1][0].zone;
-        const rightSep = ['top_tinh', 'evo_wheel', 'vip_card'].includes(lastZone) ? blockSep : rowBorderW + blockGapPx;
+        const rightSep = ['top_tinh', 'evo_wheel', 'vip_card', 'bag_items'].includes(lastZone) ? blockSep : rowBorderW + blockGapPx;
         const pushedTopX = r1SxStart - rightSep - inlineSpanW;
         if (pushedTopX > topXStart) topXStart = pushedTopX;
         const firstZone = inlineTopItems[0][0].zone;
-        const leftMargin = ['top_tinh', 'evo_wheel', 'vip_card'].includes(firstZone) ? rowBorderW + 1 : blockGapPx;
+        const leftMargin = ['top_tinh', 'evo_wheel', 'vip_card', 'bag_items'].includes(firstZone) ? rowBorderW + 1 : blockGapPx;
         avW = Math.max(defaultAvW, topXStart - pad - leftMargin);
       } else {
         r1SxStart = inlineEndX;
@@ -759,11 +830,11 @@ export async function renderPoster(payload) {
     if (hasRow2) {
       const infoW = Math.max(120, 4 * cardW - blockSep);
       const infoKey = previewMode
-        ? `info|${infoW}x${cardH}|${profile.rank_url || ''}|${profile.rank_full_url || ''}|${profile.heroes_count || ''}|${profile.skins_count || ''}|${profile.rank_stars || ''}|${items.map((x) => `${x.image}:${x.qty}`).join(',')}`
+        ? `info|${infoW}x${cardH}|${profile.rank_url || ''}|${profile.rank_full_url || ''}|${profile.heroes_count || ''}|${profile.skins_count || ''}|${profile.rank_stars || ''}`
         : '';
       const infoBox = previewMode
-        ? await getPreviewCachedAsync(infoKey, () => renderInfoBox(infoW, cardH, profile, items))
-        : await renderInfoBox(infoW, cardH, profile, items);
+        ? await getPreviewCachedAsync(infoKey, () => renderInfoBox(infoW, cardH, profile, []))
+        : await renderInfoBox(infoW, cardH, profile, []);
       pasteTile(infoBox, [pad, currY]);
       markRowFrame(pad, currY, pad + infoW, currY + cardH);
 
