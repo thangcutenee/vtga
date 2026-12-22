@@ -76,6 +76,7 @@ const limitBusy = ref(false);
 const garenaToggleBusy = ref(false);
 const garenaEnabled = computed(() => Boolean(adminStore.garenaStatus.enabled));
 const defaultPosterCreditsInput = ref(0);
+const defaultBalanceVndInput = ref(0);
 const defaultGarenaDailyInput = ref(0);
 const renderPriceVndInput = ref(0);
 const freeEditMaxInput = ref(1);
@@ -106,14 +107,16 @@ const lastCreatedCodes = ref([]);
 watch(
   () => [
     adminStore.limitSettings.default_new_user_poster_credits,
+    adminStore.limitSettings.default_new_user_balance_vnd,
     adminStore.limitSettings.default_new_user_garena_daily,
     adminStore.limitSettings.render_price_vnd,
     adminStore.limitSettings.free_edit_max_count,
     adminStore.limitSettings.free_edit_window_hours,
   ],
-  ([defCredits, defGarena, priceVnd, maxEdits, winHours]) => {
+  ([defCredits, defBalance, defGarena, priceVnd, maxEdits, winHours]) => {
     if (!limitFormDirty.value) {
       defaultPosterCreditsInput.value = Math.max(0, Number(defCredits ?? 0));
+      defaultBalanceVndInput.value = Math.max(0, Number(defBalance ?? 0));
       defaultGarenaDailyInput.value = Number(defGarena ?? 0);
       renderPriceVndInput.value = Math.max(0, Number(priceVnd ?? 0));
       freeEditMaxInput.value = Math.max(0, Number(maxEdits ?? 1));
@@ -386,6 +389,7 @@ async function handleSaveLimitConfig() {
   try {
     const res = await adminStore.saveLimitSettings({
       default_new_user_poster_daily: 0,
+      default_new_user_balance_vnd: Math.max(0, Math.trunc(Number(defaultBalanceVndInput.value ?? 0))),
       default_new_user_poster_credits: Math.max(0, Math.trunc(Number(defaultPosterCreditsInput.value ?? 0))),
       default_new_user_garena_daily: Number(defaultGarenaDailyInput.value ?? 0),
       render_price_vnd: Math.max(0, Math.trunc(Number(renderPriceVndInput.value ?? 0))),
@@ -394,6 +398,7 @@ async function handleSaveLimitConfig() {
     });
     if (res.ok) {
       limitFormDirty.value = false;
+      defaultBalanceVndInput.value = Math.max(0, Number(res.settings.default_new_user_balance_vnd ?? 0));
       defaultPosterCreditsInput.value = Math.max(0, Number(res.settings.default_new_user_poster_credits ?? 0));
       defaultGarenaDailyInput.value = Number(res.settings.default_new_user_garena_daily ?? 0);
       renderPriceVndInput.value = Math.max(0, Number(res.settings.render_price_vnd ?? 0));
@@ -1083,8 +1088,8 @@ onBeforeUnmount(() => {
             </span>
           </div>
 
-          <div class="grid grid-cols-2 sm:grid-cols-12 gap-3 items-end">
-            <div :class="garenaEnabled ? 'sm:col-span-2' : 'sm:col-span-3'">
+          <div class="grid grid-cols-2 sm:grid-cols-3 gap-3 items-end">
+            <div>
               <label for="dash-def-credits" class="lbl-xs">Lượt ghép nick mới</label>
               <input
                 id="dash-def-credits"
@@ -1097,7 +1102,22 @@ onBeforeUnmount(() => {
               />
             </div>
 
-            <div v-if="garenaEnabled" class="sm:col-span-2">
+            <div>
+              <label for="dash-def-balance" class="lbl-xs">Tiền ví nick mới (VNĐ)</label>
+              <input
+                id="dash-def-balance"
+                v-model.number="defaultBalanceVndInput"
+                type="number"
+                min="0"
+                step="1000"
+                max="100000000"
+                placeholder="0"
+                class="hub-input-sm tabular-nums font-semibold"
+                @input="limitFormDirty = true"
+              />
+            </div>
+
+            <div v-if="garenaEnabled">
               <label for="dash-def-garena" class="lbl-xs">Garena/ngày</label>
               <input
                 id="dash-def-garena"
@@ -1110,7 +1130,7 @@ onBeforeUnmount(() => {
               />
             </div>
 
-            <div :class="garenaEnabled ? 'sm:col-span-3' : 'sm:col-span-3'">
+            <div>
               <label for="dash-render-price" class="lbl-xs">Đơn giá / tấm (VNĐ)</label>
               <input
                 id="dash-render-price"
@@ -1125,7 +1145,7 @@ onBeforeUnmount(() => {
               />
             </div>
 
-            <div class="sm:col-span-2">
+            <div>
               <label for="dash-edit-max" class="lbl-xs">Lần sửa/đơn</label>
               <input
                 id="dash-edit-max"
@@ -1138,7 +1158,7 @@ onBeforeUnmount(() => {
               />
             </div>
 
-            <div class="sm:col-span-2">
+            <div>
               <label for="dash-edit-hours" class="lbl-xs">Hạn sửa (giờ)</label>
               <input
                 id="dash-edit-hours"
@@ -1151,7 +1171,7 @@ onBeforeUnmount(() => {
               />
             </div>
 
-            <div class="col-span-2 sm:col-span-12 flex justify-end">
+            <div class="col-span-2 sm:col-span-3 flex justify-end">
               <button
                 type="button"
                 class="btn-outline-sm !min-h-9 px-4"

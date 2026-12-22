@@ -52,6 +52,7 @@ import {
   canonicalizeEmail,
   computeQuotaSnapshotFromRow,
   getLimitSettingsConn,
+  insertWalletTxConn,
   isDisposableEmailDomain,
   SELECT_USER_QUOTA_ROW_SQL,
 } from './quota.js';
@@ -225,6 +226,7 @@ function commitRegisterUserTx(cleanEmail, pwHash, { allowFirstAdmin = true, ip =
       const initTier = role === 'admin' ? 'admin' : 'user';
       const initPosterDaily = role === 'admin' ? -1 : 0;
       const initPosterCredits = role === 'admin' ? 0 : limitSettings.default_new_user_poster_credits;
+      const initBalanceVnd = role === 'admin' ? 0 : Math.max(0, Math.trunc(Number(limitSettings.default_new_user_balance_vnd || 0)));
       const initGarenaDaily = role === 'admin' ? -1 : limitSettings.default_new_user_garena_daily;
 
       try {
@@ -233,9 +235,9 @@ function commitRegisterUserTx(cleanEmail, pwHash, { allowFirstAdmin = true, ip =
           `
           INSERT INTO users
           (id, email, canonical_email, password, role, status,
-           plan_tier, poster_quota_daily, poster_credits, garena_quota_daily, plan_expires_at,
+           plan_tier, poster_quota_daily, poster_credits, balance_vnd, garena_quota_daily, plan_expires_at,
            last_login_at, password_changed_at, failed_login_count, locked_until, token_version, created_at)
-          VALUES (?, ?, ?, ?, ?, 'active', ?, ?, ?, ?, '', ?, ?, 0, '', 0, ?)
+          VALUES (?, ?, ?, ?, ?, 'active', ?, ?, ?, ?, ?, '', ?, ?, 0, '', 0, ?)
           `
         ).run(
           uid,
@@ -246,6 +248,7 @@ function commitRegisterUserTx(cleanEmail, pwHash, { allowFirstAdmin = true, ip =
           initTier,
           initPosterDaily,
           initPosterCredits,
+          initBalanceVnd,
           initGarenaDaily,
           now,
           now,
@@ -258,6 +261,20 @@ function commitRegisterUserTx(cleanEmail, pwHash, { allowFirstAdmin = true, ip =
         throw err;
       }
 
+      if (initBalanceVnd > 0) {
+        insertWalletTxConn(conn, {
+          userId: uid,
+          userEmail: cleanEmail,
+          amountVnd: initBalanceVnd,
+          balanceAfter: initBalanceVnd,
+          type: 'welcome_bonus',
+          refCode: 'NEW_USER',
+          note: 'Thưởng chào mừng tạo tài khoản mới',
+          actorEmail: 'system',
+          createdAt: now,
+        });
+      }
+
       insertAuditLogConn(conn, {
         actorId: uid,
         actorEmail: cleanEmail,
@@ -266,7 +283,7 @@ function commitRegisterUserTx(cleanEmail, pwHash, { allowFirstAdmin = true, ip =
         targetEmail: cleanEmail,
         ip,
         userAgent,
-        detail: { role },
+        detail: { role, init_poster_credits: initPosterCredits, init_balance_vnd: initBalanceVnd },
         createdAt: now,
       });
 
@@ -1417,10 +1434,11 @@ export async function authenticateOrRegisterGoogleUserAsync(
       const uid = 'usr_' + uuidHex().slice(0, 10);
       const initPosterCredits = limitSettings.default_new_user_poster_credits;
       const initGarenaDaily = limitSettings.default_new_user_garena_daily;
+      const initBalanceVnd = Math.max(0, Math.trunc(Number(limitSettings.default_new_user_balance_vnd || 0)));
 
       prepareStmt(
         conn,
-        "INSERT INTO users (id, email, canonical_email, recovery_email, google_sub, password, role, status, plan_tier, poster_quota_daily, poster_credits, garena_quota_daily, plan_expires_at, last_login_at, password_changed_at, failed_login_count, locked_until, token_version, created_at) VALUES (?, ?, ?, '', ?, ?, 'user', 'active', 'user', 0, ?, ?, '', ?, ?, 0, '', 0, ?)"
+        "INSERT INTO users (id, email, canonical_email, recovery_email, google_sub, password, role, status, plan_tier, poster_quota_daily, poster_credits, garena_quota_daily, plan_expires_at, last_login_at, password_changed_at, failed_login_count, locked_until, token_version, balance_vnd, created_at) VALUES (?, ?, ?, '', ?, ?, 'user', 'active', 'user', 0, ?, ?, '', ?, ?, 0, '', 0, ?, ?)"
       ).run(
         uid,
         cleanEmail,
@@ -1431,8 +1449,23 @@ export async function authenticateOrRegisterGoogleUserAsync(
         initGarenaDaily,
         nowStr,
         nowStr,
+        initBalanceVnd,
         nowStr
       );
+
+      if (initBalanceVnd > 0) {
+        insertWalletTxConn(conn, {
+          userId: uid,
+          userEmail: cleanEmail,
+          amountVnd: initBalanceVnd,
+          balanceAfter: initBalanceVnd,
+          type: 'welcome_bonus',
+          refCode: 'NEW_USER',
+          note: 'Thưởng chào mừng tạo tài khoản mới (Google)',
+          actorEmail: 'system',
+          createdAt: nowStr,
+        });
+      }
 
       insertAuditLogConn(conn, {
         actorId: uid,
@@ -1442,6 +1475,7 @@ export async function authenticateOrRegisterGoogleUserAsync(
         targetEmail: cleanEmail,
         ip,
         userAgent,
+        detail: { init_poster_credits: initPosterCredits, init_balance_vnd: initBalanceVnd },
         createdAt: nowStr,
       });
 

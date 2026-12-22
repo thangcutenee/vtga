@@ -67,6 +67,7 @@ export const useAdminStore = defineStore('admin', () => {
     render_price_vnd: 0,
     default_new_user_poster_daily: 0,
     default_new_user_poster_credits: 0,
+    default_new_user_balance_vnd: 0,
     default_new_user_garena_daily: 0,
     normalize_gmail_aliases: true,
     block_disposable_emails: true,

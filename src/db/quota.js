@@ -19,6 +19,7 @@ export const DEFAULT_LIMIT_SETTINGS = Object.freeze({
   render_price_vnd: 0,
   default_new_user_poster_daily: 0,
   default_new_user_poster_credits: 0,
+  default_new_user_balance_vnd: 0,
   default_new_user_garena_daily: 0,
   normalize_gmail_aliases: true,
   block_disposable_emails: true,
@@ -173,6 +174,12 @@ export function sanitizeLimitSettings(raw = {}) {
       100000,
       DEFAULT_LIMIT_SETTINGS.default_new_user_poster_credits
     ),
+    default_new_user_balance_vnd: clampInt(
+      src.default_new_user_balance_vnd,
+      0,
+      100_000_000,
+      DEFAULT_LIMIT_SETTINGS.default_new_user_balance_vnd
+    ),
     default_new_user_garena_daily: clampInt(
       src.default_new_user_garena_daily,
       -1,
@@ -291,7 +298,7 @@ export function calculateDiscountedPrice(basePriceVnd, discount) {
   return base;
 }
 
-function insertWalletTxConn(conn, {
+export function insertWalletTxConn(conn, {
   userId,
   userEmail = '',
   amountVnd = 0,
