@@ -31,7 +31,7 @@ const garenaOpen = ref(false);
 // Smooth grid-rows accordion states (no <details>)
 const effectsOpen = ref(false);
 const bagItemsOpen = ref(false);
-const filtersOpen = ref(false);
+const filtersOpen = ref(true);
 
 // Text skin matcher local state
 const textSkinInput = ref('');
